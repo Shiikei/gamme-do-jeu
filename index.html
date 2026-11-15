@@ -1165,18 +1165,25 @@ function draw(){
     }
   }
 }
+function fingersSnapshot(){
+  const g = geom(); if (!g || !hands.length) return 'aucune main vue';
+  return hands.map(h => (h.hand === 'R' ? 'MD ' : 'MG ') + [1,2,3,4,5].map(f => {
+    const i = Math.round(keyIndexOf(g, h.pts[TIP[f]]));
+    return `${f}·${i >= 0 && i <= NW ? whiteName(i).replace(/\d$/, '') + (3 + Math.floor(i / 7)) : 'hors zone'}`;
+  }).join(' ')).join(' | ');
+}
 function expireWatches(){
   const now = performance.now();
   for (let i = watches.length - 1; i >= 0; i--){
     const w = watches[i]; if (now - w.t < WATCH_MS) continue;
     watches.splice(i, 1);
     let best = null, bn = 0; for (const k in w.votes) if (w.votes[k] > bn){ bn = w.votes[k]; best = k; }
-    const iw = [...Array(NW + 1).keys()].find(i => whiteMidi(i) === w.midi);
-    const nm = iw === undefined ? `note ${w.midi} (hors calibrage Do3–Do5)` : whiteName(iw).replace(/\d$/, '') + (iw % 7 === 0 ? '' : '');
+    const NN = ['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+    const nm = NN[w.midi % 12] + (Math.floor(w.midi / 12) - 2);
     const votes = Object.entries(w.votes).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k[0] === 'R' ? 'MD' : 'MG'}${k[1]}×${n}`).join(', ') || 'aucun doigt sur la touche';
     const exp = w.expected ? ` · attendu <b>${w.expected}</b>` : '';
     const verdict = !best ? ' → <b>non vue</b>' : (w.expected ? (+best[1] === w.expected ? ' → <b style="color:#2ed573">✓</b>' : ' → <b style="color:#ff4757">✗</b>') : '');
-    $('camDebug').innerHTML = `🔎 Dernière note : <b>${nm}</b>${exp} · vu : <b>${best ? best[1] : '—'}</b> (votes : ${votes})${verdict}`;
+    $('camDebug').innerHTML = `🔎 Dernière note jouée : <b>${nm}</b>${exp} · vu : <b>${best ? best[1] : '—'}</b> (votes : ${votes})${verdict}<br><span style="font-size:13px">Doigts au moment de la note : ${w.snap}</span>`;
     try{ best ? w.cb(+best[1], best[0]) : w.cb(null, null); }catch(e){ console.error(e); }
   }
 }
@@ -1208,7 +1215,7 @@ window.GDJcam = {
     : !landmarker ? 'le suivi des mains n\'a pas pu se charger (connexion Internet ?)'
     : !cal ? 'le calibrage n\'est pas fait (bouton 📐 Calibrer)' : '',
   hands: () => hands,
-  watch(midi, hand, cb, expected){ const w = {midi, hand, cb, expected, t: performance.now(), votes:{}}; const r = this.fingerOnKey(midi, hand); if (r) w.votes[r.hand + r.finger] = 1; watches.push(w); },
+  watch(midi, hand, cb, expected){ const w = {midi, hand, cb, expected, t: performance.now(), votes:{}, snap: fingersSnapshot()}; const r = this.fingerOnKey(midi, hand); if (r) w.votes[r.hand + r.finger] = 1; watches.push(w); },
   mark(hand, finger, ok){ marks.set(hand + finger, {ok, t: performance.now()}); },
   fingerOnKey(midi, hand){
     const g = geom(); if (!g) return null;
@@ -1217,8 +1224,9 @@ window.GDJcam = {
       if (hand && h.hand !== hand) continue;
       for (const f of [1,2,3,4,5]){
         const s = keyIndexOf(g, h.pts[TIP[f]]), i = Math.round(s);
-        if (whiteMidi(i) !== midi) continue;
-        const d = Math.abs(s - i); if (d < bd){ bd = d; best = {finger: f, hand: h.hand, dist: d}; }
+        if (i < 0 || i > NW || whiteMidi(i) % 12 !== midi % 12) continue;   // même nom de note, quelle que soit l'octave
+        const d = Math.abs(s - i) + (whiteMidi(i) === midi ? 0 : 0.25);     // on préfère la bonne octave
+        if (d < bd){ bd = d; best = {finger: f, hand: h.hand, dist: d, key: i}; }
       }
     }
     return best;
