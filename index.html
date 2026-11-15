@@ -173,6 +173,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="camCtl">
         <button id="camBtn">Activer la caméra</button>
         <select id="camSel" class="hidden" aria-label="choix de la webcam"></select>
+        <select id="zoneSel" aria-label="zone du clavier à calibrer"><option value="2-4">Zone Do2 → Do4</option><option value="3-5">Zone Do3 → Do5</option><option value="2-5">Zone Do2 → Do5</option><option value="1-5">Zone Do1 → Do5</option></select>
         <button id="calBtn" disabled>📐 Calibrer</button>
         <button id="calClear" disabled>Effacer le calibrage</button>
         <label class="chk"><input type="checkbox" id="swapHands"> Inverser MD / MG</label>
@@ -184,10 +185,10 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
     <div id="camDebug" class="camStatus"></div>
     <details class="camHelp" id="camHelp"><summary><b>Mise en place</b> (à faire une fois)</summary>
       <ol>
-        <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre <b>Do3 → Do5</b> sur toute la largeur.</li>
-        <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : clique au <b>milieu du bord avant</b> du Do3 (do central), puis du Do4, puis du Do5. Échap pour annuler.</li>
+        <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre la zone choisie (par défaut <b>Do2 → Do5</b>, pour les deux mains) sur toute la largeur.</li>
+        <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : choisis la zone, puis clique au <b>milieu du bord avant</b> de <b>chaque Do</b> de la zone, de gauche à droite (Do3 = do central, le 4e Do en partant de la gauche sur 88 touches). Échap pour annuler.</li>
         <li>Pose la main : chaque bout de doigt affiche son numéro et la touche sous lui (ex. <b>3 · Mi</b>). Si les touches sont fausses, recalibre. Si MD / MG sont inversées, coche « Inverser MD / MG ».</li>
-        <li>Pendant une partie (main droite, Do3 → Do5), le jeu regarde quel doigt est sur chaque touche jouée : pastille <b style="color:#2ed573">verte</b> = bon doigt (+30 pts), <b style="color:#ff4757">rouge</b> = mauvais doigt. Le résumé du doigté s'affiche en fin de gamme.</li>
+        <li>Pendant une partie, pour les notes jouées dans la zone calibrée, le jeu regarde quel doigt est sur chaque touche jouée : pastille <b style="color:#2ed573">verte</b> = bon doigt (+30 pts), <b style="color:#ff4757">rouge</b> = mauvais doigt. Le résumé du doigté s'affiche en fin de gamme.</li>
       </ol>
       La première fois, le modèle de suivi des mains se télécharge (Internet nécessaire). La caméra ne marche pas dans la fenêtre d'aperçu de Claude : ouvre ce fichier directement dans Chrome ou Edge.
     </details>
@@ -957,8 +958,8 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/h
 const TIP = {1:4, 2:8, 3:12, 4:16, 5:20};                       // bout des doigts (index MediaPipe)
 const FCOL = {1:'#ff9f43', 2:'#ffd166', 3:'#2ed573', 4:'#54a0ff', 5:'#c18cff'};
 const NAMES = ['Do','Ré','Mi','Fa','Sol','La','Si'];
-const CAL_NOTES = ['Do3', 'Do4', 'Do5'];
-const NW = 14;                                                  // touches blanches de Do3 (0) à Do5 (14)
+let ZONE = [3, 5], NW = 14;                                      // zone calibrée (octaves) et nombre de touches blanches
+let calList = [];                                                // Do à cliquer pendant le calibrage
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} },
@@ -968,7 +969,10 @@ const store = {
 const video = $('camVideo'), cv = $('camCanvas'), cx = cv.getContext('2d');
 let stream = null, landmarker = null, HL = null, modelState = 'none', lastVT = -1;
 let hands = [];                                                  // [{hand:'R'|'L', pts:[{x,y}] en pixels}]
-let cal = store.get('gdj.cal', null);                             // {p:[[x,y]×3] normalisés}
+let cal = store.get('gdj.cal', null);                             // {from, to, p:[[x,y] par Do]} normalisés
+function setZoneFromCal(){ ZONE = cal ? [cal.from || 3, cal.to || 5] : [2, 5]; NW = 7 * (ZONE[1] - ZONE[0]); }
+setZoneFromCal();
+function zoneTxt(z){ return `Do${z[0]} → Do${z[1]}`; }
 let calPts = null;                                                // calibrage en cours
 let fps = 0, fpsN = 0, fpsT = performance.now();
 const watches = [], marks = new Map();
@@ -1061,38 +1065,43 @@ async function loadModel(){
   renderStatus();
 }
 
-/* ---------- Calibrage : 3 points sur le bord avant (Do3, Do4, Do5) ---------- */
-// Correspondance « index de touche blanche s (0…14) → point de l'image », avec correction de perspective
+/* ---------- Calibrage : un point sur le bord avant de chaque Do de la zone ---------- */
+// Correspondance « index de touche blanche s → point de l'image », linéaire par octave (suit la perspective)
 function geom(){
-  if (!cal || !cv.width) return null;
-  const P = cal.p.map(([x, y]) => ({x: x * cv.width, y: y * cv.height}));
-  const d = {x: P[2].x - P[0].x, y: P[2].y - P[0].y}, L2 = d.x * d.x + d.y * d.y;
-  if (L2 < 100) return null;
-  const L = Math.sqrt(L2), n = {x: -d.y / L, y: d.x / L};
-  const tm = Math.min(0.9, Math.max(0.1, ((P[1].x - P[0].x) * d.x + (P[1].y - P[0].y) * d.y) / L2));
-  const om = (P[1].x - P[0].x) * n.x + (P[1].y - P[0].y) * n.y;
-  return {P, d, L2, n, k: 1 / tm - 1, om};
+  if (!cal || !cv.width || !cal.p || cal.p.length < 2) return null;
+  return {P: cal.p.map(([x, y]) => ({x: x * cv.width, y: y * cv.height})), n: cal.p.length - 1};
 }
 function keyPoint(g, s){
-  const u = s / NW, t = u / (u + g.k * (1 - u)), o = g.om * 4 * u * (1 - u);
-  return {x: g.P[0].x + g.d.x * t + g.n.x * o, y: g.P[0].y + g.d.y * t + g.n.y * o};
+  const k = Math.max(0, Math.min(g.n - 1, Math.floor(s / 7))), u = s / 7 - k, a = g.P[k], b = g.P[k + 1];
+  return {x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u};
 }
 function keyIndexOf(g, pt){
-  const t = ((pt.x - g.P[0].x) * g.d.x + (pt.y - g.P[0].y) * g.d.y) / g.L2;
-  const u = t * g.k / (1 - t + t * g.k);
-  return u * NW;                                                  // position continue en touches blanches
+  let best = 0, bd = Infinity;
+  for (let k = 0; k < g.n; k++){
+    const a = g.P[k], b = g.P[k + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+    const t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / L2;
+    const out = t < 0 ? -t : t > 1 ? t - 1 : 0;                   // 0 si le point tombe dans cette octave
+    if (out < bd){ bd = out; best = 7 * (k + t); }
+  }
+  return best;                                                    // position continue en touches blanches
 }
-function whiteName(i){ const o = Math.floor(i / 7); return NAMES[((i % 7) + 7) % 7] + (i % 7 === 0 ? (3 + o) : ''); }
-function whiteMidi(i){ return 60 + 12 * Math.floor(i / 7) + [0,2,4,5,7,9,11][((i % 7) + 7) % 7]; }
+function whiteName(i){ const m = ((i % 7) + 7) % 7; return NAMES[m] + (m === 0 ? (ZONE[0] + Math.floor(i / 7)) : ''); }
+function whiteMidi(i){ return 12 * (ZONE[0] + 2) + 12 * Math.floor(i / 7) + [0,2,4,5,7,9,11][((i % 7) + 7) % 7]; }
 
-function startCal(){ calPts = []; prompt(`Clique au milieu du bord avant du ${CAL_NOTES[0]} (do central)`); }
+function startCal(){
+  const z = $('zoneSel').value.split('-').map(Number);
+  calList = []; for (let o = z[0]; o <= z[1]; o++) calList.push('Do' + o);
+  calPts = []; calPts.zone = z;
+  prompt(`Clique au milieu du bord avant du ${calList[0]} (le Do le plus à gauche de la zone · Do3 = do central)`);
+}
 function cancelCal(){ calPts = null; prompt(''); }
 cv.addEventListener('click', e => {
   if (!calPts) return;
   const r = cv.getBoundingClientRect();
   calPts.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
-  if (calPts.length < 3){ prompt(`Bien ! Maintenant le bord avant du ${CAL_NOTES[calPts.length]}`); return; }
-  cal = {p: calPts}; store.set('gdj.cal', cal); calPts = null; prompt('');
+  if (calPts.length < calList.length){ prompt(`Bien ! Maintenant le bord avant du ${calList[calPts.length]}`); return; }
+  cal = {from: calPts.zone[0], to: calPts.zone[1], p: calPts.slice()}; store.set('gdj.cal', cal); setZoneFromCal();
+  calPts = null; prompt(''); $('camHelp').open = false;
   $('calClear').disabled = false; renderStatus();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && calPts) cancelCal(); });
@@ -1138,7 +1147,7 @@ function draw(){
   // points de calibrage en cours
   if (calPts){
     calPts.forEach(([x, y], i) => { cx.fillStyle = '#ff9f43'; cx.beginPath(); cx.arc(x * W, y * H, 7 * sc, 0, Math.PI * 2); cx.fill();
-      cx.fillStyle = '#fff'; cx.font = `700 ${Math.round(13 * sc)}px Fredoka, sans-serif`; cx.fillText(CAL_NOTES[i], x * W, y * H - 16 * sc); });
+      cx.fillStyle = '#fff'; cx.font = `700 ${Math.round(13 * sc)}px Fredoka, sans-serif`; cx.fillText(calList[i], x * W, y * H - 16 * sc); });
   }
   // mains
   const conns = HL ? HL.HAND_CONNECTIONS : [];
@@ -1189,7 +1198,7 @@ function fingersSnapshot(){
   const g = geom(); if (!g || !hands.length) return 'aucune main vue';
   return hands.map(h => (h.hand === 'R' ? 'MD ' : 'MG ') + [1,2,3,4,5].map(f => {
     const i = Math.round(keyIndexOf(g, h.pts[TIP[f]]));
-    return `${f}·${i >= 0 && i <= NW ? whiteName(i).replace(/\d$/, '') + (3 + Math.floor(i / 7)) : 'hors zone'}`;
+    return `${f}·${i >= 0 && i <= NW ? NAMES[((i % 7) + 7) % 7] + (ZONE[0] + Math.floor(i / 7)) : 'hors zone'}`;
   }).join(' ')).join(' | ');
 }
 function expireWatches(){
@@ -1221,7 +1230,8 @@ function renderStatus(){
   const label = stream.getVideoTracks()[0] ? stream.getVideoTracks()[0].label : '';
   const hs = hands.length ? hands.map(h => h.hand === 'R' ? 'MD' : 'MG').join(' + ') : 'aucune';
   status(`Webcam : <b>${label || '?'}</b> · suivi des mains : ${m}` + (modelState === 'ok' ? ` · mains : <b>${hs}</b> · ${fps} img/s` : '') +
-    ` · calibrage : <b>${cal ? 'fait ✓' : 'à faire'}</b>`);
+    ` · calibrage : <b>${cal ? 'fait ✓ (' + zoneTxt(ZONE) + ')' : 'à faire'}</b>` +
+    (cal && $('zoneSel').value !== ZONE.join('-') ? ` · <b style="color:#ffd166">nouvelle zone choisie : clique sur 📐 Calibrer</b>` : ''));
 }
 
 /* ---------- Boutons ---------- */
@@ -1230,6 +1240,8 @@ $('camSel').addEventListener('change', async e => { try{ await startCam(e.target
 $('calBtn').addEventListener('click', e => { e.currentTarget.blur(); startCal(); });
 $('calClear').addEventListener('click', e => { e.currentTarget.blur(); cal = null; store.del('gdj.cal'); e.currentTarget.disabled = true; renderStatus(); });
 $('swapHands').addEventListener('change', e => store.set('gdj.swapHands', e.target.checked));
+$('zoneSel').value = cal ? ZONE.join('-') : '2-5';
+$('zoneSel').addEventListener('change', () => renderStatus());
 
 // Pont pour l'étape 3 (vérification du doigté pendant le jeu)
 function fingerOnKey(midi, hand){ return window.GDJcam.fingerOnKey(midi, hand); }
