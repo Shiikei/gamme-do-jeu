@@ -72,6 +72,24 @@ canvas{display:block}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{font-size:13px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07)}
 .chip.p{color:var(--green)}.chip.g{color:var(--lime)}.chip.m{color:var(--red)}.chip.w{color:#ff8fa0}
+.recap{margin-top:2px}
+.recapT{font-weight:600;font-size:17px}
+.recapSub{font-size:13px;color:var(--muted)}
+.recapLine{margin-top:6px;font-size:15px}
+.tblWrap{overflow-x:auto;margin:8px 0 4px}
+.tblWrap table{width:100%;border-collapse:collapse;font-size:13.5px}
+.tblWrap th,.tblWrap td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.tblWrap th{color:var(--muted);font-weight:500}
+.tblWrap tr.avg td{font-weight:600;background:rgba(255,255,255,.05)}
+.tblWrap .dev{color:var(--muted)}
+svg.chart{display:block;width:100%;height:auto;margin-top:10px;background:rgba(0,0,0,.18);border-radius:10px}
+.legend span{display:inline-flex;align-items:center;gap:5px;margin-right:12px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px}
+.hist{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.histHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.hist h2{margin:0;font-size:20px}
+.histCtl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.histCtl select{font:inherit;font-size:14px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:420px}
 .records{margin-top:10px;color:var(--muted);font-size:14px}
 .tempo{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .tempo svg{display:block;width:100%;height:80px;margin-top:8px;background:rgba(0,0,0,.18);border-radius:10px}
@@ -194,6 +212,12 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
     </details>
   </section>
   </div>
+  <section class="hist" id="histSec">
+    <div class="histHead"><h2>📈 Historique</h2>
+      <div class="histCtl"><select id="histSel" aria-label="exercice"></select><button id="histClear">Effacer cet historique</button></div></div>
+    <div id="histBody"></div>
+    <div class="recapSub" style="margin-top:6px">Gardé dans ce navigateur, sur cet ordinateur.</div>
+  </section>
 
   <details class="rules"><summary>Règles &amp; astuces</summary>
     <ul>
@@ -202,6 +226,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Gamme sans faute</b> : bonus et le tempo monte du <b>palier</b> choisi (+1 à +8, ou fixe). Métronome coupé : bonus ×1,5. Toutes les notes en « Parfait » : bonus doublé 🌟</li>
       <li>Une erreur (note ratée ou fausse note) te fait perdre un cœur. 0 cœur = fin de partie. En mode <b>Entraînement</b>, pas de cœurs et pas de record.</li>
       <li><b>Arpège Do-Mi-Sol</b> : même principe, sur 1 à 4 octaves (1 octave = noires… 4 = doubles-croches). Doigtés : main droite (1-2-3) × octaves + 5 en montant ; main gauche 5-4-2 puis 1-4-2… et 1 sur le dernier Do. En descendant, l'inverse.</li>
+      <li><b>Stop</b> affiche le <b>récap de la séance</b> : par essai, montée / descente / total (tempo joué, % de notes justes, régularité), moyennes et écart à la cible. L'<b>historique</b> garde un résumé par exercice et par jour.</li>
       <li><b>Mode Libre ⏱️</b> : pas de métronome. Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
       <li>Le jeu vérifie la <b>note</b> et le <b>rythme</b>. Il ne vérifie pas encore l'octave ni le doigté (prévu en v2 avec la caméra).</li>
       <li>Son de piano : <b>Acoustic Grand Piano</b> (General MIDI, banque FluidR3 GM de Frank Wen, licence CC BY 3.0, via midi-js-soundfonts). Active « Son de piano quand je joue » seulement si ton clavier ne produit pas de son lui-même.</li>
@@ -268,7 +293,8 @@ function buildEvents(){
     if (S.dir === 'up'){ notes = up; fing = fUp; }
     else if (S.dir === 'down'){ notes = down; fing = fDown; }
     else { notes = up.concat(down.slice(1)); fing = fUp.concat(fDown.slice(1)); }
-    notes.forEach((m, i) => evs.push({hand:h, midi:m, pc:m % 12, finger:fing[i], beat:i / N, state:'pending', dt:0}));
+    notes.forEach((m, i) => evs.push({hand:h, midi:m, pc:m % 12, finger:fing[i], beat:i / N, state:'pending', dt:0,
+      seg: S.dir === 'down' ? 'down' : (S.dir === 'up' || i < up.length ? 'up' : 'down')}));
   }
   return evs;
 }
@@ -364,6 +390,7 @@ function stopAll(msg){
 function startGame(){
   silence(); hideOverlay();
   Object.assign(G, {phase:'play', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:getRec().best});
+  newSession();
   lockSettings(true); updateButtons();
   setFeedback('C\'est parti ! Écoute les 4 temps de décompte, puis joue.' + camLine());
   startRound(false);
@@ -375,7 +402,8 @@ function startDemo(){
   startRound(true);
 }
 function togglePlay(){
-  if (G.phase === 'play' || G.phase === 'demo' || G.phase === 'free') stopAll('Arrêté.');
+  if (G.phase === 'play' || G.phase === 'free'){ const h = recapHTML(G.session); stopAll(h || 'Arrêté.'); }
+  else if (G.phase === 'demo') stopAll('Arrêté.');
   else if (S.mode === 'free') startFree(false);
   else startGame();
 }
@@ -410,6 +438,7 @@ function endRound(){
   msg += wrongReport(R.wrongList);
   setFeedback(msg, {perfect:c.perfect, good:c.good, miss:c.miss, wrong:R.wrong});
   appendFinger(R.evs, true);
+  recordRound(R.evs, R.wrongSeg, R.bpm, clean, true);
   if (S.mode === 'game') saveRec();
   if (S.mode === 'game' && G.hearts <= 0){ gameOver(); return; }
   nextTimer = setTimeout(() => { if (G.phase === 'play') startRound(false); }, 1500);
@@ -426,9 +455,171 @@ function gameOver(){
   $('ovTitle').textContent = isRec ? '🏆 Nouveau record !' : 'Fin de partie';
   $('ovBody').innerHTML = `Score : <b>${G.score}</b><br>Tempo max sans faute : <b>${G.maxClean || '—'}</b><br>Meilleur combo : <b>${G.bestCombo}</b> · Tours : <b>${G.round}</b>` +
     (isRec ? '' : `<br>Record à battre : <b>${rec.best}</b>`);
+  $('ovBody').innerHTML += '<br><span style="font-size:14px">📊 Le récap de la séance est sous la piste.</span>';
   $('overlay').classList.remove('hidden');
+  const rh = recapHTML(G.session); if (rh) setFeedback(rh);
 }
 function hideOverlay(){ $('overlay').classList.add('hidden'); }
+
+/* ---------- Récap de séance & historique ---------- */
+const SEGS = {up:'Montée', down:'Descente', all:'Total'};
+function cfgLabel(){ return `${PAT_TXT[S.pat]} · ${HAND_TXT[S.hand]} · ${S.oct} octave${S.oct > 1 ? 's' : ''} (${RHY[S.oct]}) · ${DIR_TXT[S.dir]}`; }
+function histKey(){ return cfgKey() + (S.mode === 'free' ? '|libre' : '|jeu'); }
+function newSession(){ G.session = {key: histKey(), label: cfgLabel() + (S.mode === 'free' ? ' · mode libre' : ' · jeu / entraînement'), dir: S.dir, mode: S.mode, rounds: []}; }
+function addWrongSeg(seg){ (R.wrongSeg = R.wrongSeg || {up:0, down:0})[seg]++; }
+function avgOf(v){ v = v.filter(x => x !== null && x !== undefined && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+// Statistiques d'un segment (montée, descente ou total) d'un essai
+function segStats(evs, seg, wrongN){
+  const E = seg === 'all' ? evs : evs.filter(e => e.seg === seg);
+  if (!E.length) return null;
+  const ok = E.filter(e => e.state === 'perfect' || e.state === 'good').length;
+  const mainH = E.some(e => e.hand === 'R') ? 'R' : 'L';
+  let pts = E.filter(e => e.hand === mainH && e.t !== undefined);
+  if (seg === 'down'){                                            // la descente part du Do du haut
+    const top = evs.filter(e => e.hand === mainH && e.seg === 'up' && e.t !== undefined).sort((a, b) => b.beat - a.beat)[0];
+    if (top) pts = [top].concat(pts);
+  }
+  pts = pts.slice().sort((a, b) => a.beat - b.beat);
+  let tempo = null, reg = null;
+  if (pts.length >= 2){
+    const ta = pts.length >= 4 ? analyzeTempo(pts) : null;
+    const db = pts[pts.length - 1].beat - pts[0].beat, dt = pts[pts.length - 1].t - pts[0].t;
+    tempo = ta ? ta.bpm : (db > 0 && dt > 0 ? 60000 * db / dt : null);
+    const per = [];
+    for (let i = 1; i < pts.length; i++){ const b = pts[i].beat - pts[i - 1].beat, t = pts[i].t - pts[i - 1].t; if (b > 0 && t > 0) per.push(t / b); }
+    if (per.length >= 2){ const m = avgOf(per), sd = Math.sqrt(avgOf(per.map(x => (x - m) * (x - m)))); reg = Math.max(0, Math.round(100 * (1 - sd / m))); }
+  }
+  const seen = E.filter(e => e.fing === 'ok' || e.fing === 'bad');
+  return {n: E.length, ok, wrong: wrongN, acc: Math.round(100 * ok / (E.length + wrongN)),
+          tempo: tempo === null ? null : Math.round(tempo), reg, fok: seen.filter(e => e.fing === 'ok').length, fseen: seen.length};
+}
+function roundRec(evs, wrongSeg, target, clean, complete){
+  const w = wrongSeg || {up:0, down:0};
+  return {target, clean, complete, up: segStats(evs, 'up', w.up), down: segStats(evs, 'down', w.down), all: segStats(evs, 'all', w.up + w.down)};
+}
+// Enregistre un essai dans la séance et (une fois le doigté connu) dans l'historique
+function recordRound(evs, wrongSeg, target, clean, complete){
+  if (!G.session) newSession();
+  const rec = roundRec(evs, wrongSeg, target, clean, complete);
+  G.session.rounds.push(rec);
+  const key = G.session.key, label = G.session.label;
+  setTimeout(() => { Object.assign(rec, roundRec(evs, wrongSeg, target, clean, complete)); saveHistory(key, label, rec); }, 500);
+}
+
+/* Petit graphique en lignes (SVG) */
+function lineChart(series, n, labels){
+  const Wc = 600, Hc = 120, pl = 34, pr = 8, pt = 8, pb = 18;
+  const all = series.flatMap(s => s.vals).filter(v => v !== null && isFinite(v));
+  if (!all.length || n < 2) return '';
+  let lo = Math.min(...all), hi = Math.max(...all); const m = Math.max(4, (hi - lo) * 0.15); lo -= m; hi += m;
+  const x = i => pl + i / (n - 1) * (Wc - pl - pr), y = v => pt + (1 - (v - lo) / (hi - lo)) * (Hc - pt - pb);
+  let g = '';
+  for (const v of [lo + m, (lo + hi) / 2, hi - m]) g += `<text x="${pl - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#a3a8d1">${Math.round(v)}</text><line x1="${pl}" x2="${Wc - pr}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.07)"/>`;
+  labels.forEach((l, i) => { if (n <= 12 || i % Math.ceil(n / 12) === 0) g += `<text x="${x(i)}" y="${Hc - 4}" text-anchor="middle" font-size="11" fill="#a3a8d1">${l}</text>`; });
+  for (const s of series){
+    const p = s.vals.map((v, i) => v === null || !isFinite(v) ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean);
+    if (p.length) g += `<polyline points="${p.join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.5" ${s.dash ? 'stroke-dasharray="6 5"' : ''} stroke-linejoin="round"/>`;
+    s.vals.forEach((v, i) => { if (v !== null && isFinite(v) && !s.dash) g += `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${s.color}"/>`; });
+  }
+  return `<svg viewBox="0 0 ${Wc} ${Hc}" class="chart" role="img" aria-label="évolution du tempo">${g}</svg>
+    <div class="legend">${series.map(s => `<span><i style="background:${s.color}${s.dash ? ';opacity:.6' : ''}"></i>${s.name}</span>`).join('')}</div>`;
+}
+function cellTxt(s){
+  if (!s) return '—';
+  return `<b>${s.tempo ?? '—'}</b> bpm · ${s.acc} %` + (s.reg !== null && s.reg !== undefined ? ` · rég. ${s.reg} %` : '') + (s.fseen ? ` · ✋ ${s.fok}/${s.fseen}` : '');
+}
+function avgSeg(list){
+  const L = list.filter(Boolean); if (!L.length) return null;
+  const n = L.reduce((a, s) => a + s.n, 0), ok = L.reduce((a, s) => a + s.ok, 0), wr = L.reduce((a, s) => a + s.wrong, 0);
+  const t = avgOf(L.map(s => s.tempo)), r = avgOf(L.map(s => s.reg));
+  return {n, ok, wrong: wr, acc: Math.round(100 * ok / (n + wr)), tempo: t === null ? null : Math.round(t), reg: r === null ? null : Math.round(r),
+          fok: L.reduce((a, s) => a + s.fok, 0), fseen: L.reduce((a, s) => a + s.fseen, 0)};
+}
+function segCols(dir){ return dir === 'up' ? ['up'] : dir === 'down' ? ['down'] : ['up', 'down', 'all']; }
+function devTxt(d){ d = Math.round(d); return Math.abs(d) <= 2 ? 'pile dans le tempo 👌' : d > 0 ? `<b>+${d}</b> (trop vite)` : `<b>${d}</b> (trop lent)`; }
+function recapHTML(sess){
+  if (!sess || !sess.rounds.length) return '';
+  const R0 = sess.rounds.filter(r => r.all), cols = segCols(sess.dir);
+  if (!R0.length) return '';
+  const clean = R0.filter(r => r.clean).length;
+  let h = `<div class="recap"><div class="recapT">📊 Récap de la séance — ${sess.label}</div>
+    <div class="recapSub">${R0.length} essai${R0.length > 1 ? 's' : ''} · ${clean} sans faute</div>
+    <div class="tblWrap"><table><tr><th>Essai</th><th>Cible</th>${cols.map(c => `<th>${SEGS[c]}</th>`).join('')}</tr>`;
+  R0.forEach((r, i) => { h += `<tr><td>${i + 1}${r.complete === false ? '*' : ''}${r.clean ? ' ✅' : ''}</td><td>${r.target}</td>${cols.map(c => `<td>${cellTxt(r[c])}</td>`).join('')}</tr>`; });
+  const av = {}; for (const c of cols) av[c] = avgSeg(R0.map(r => r[c]));
+  h += `<tr class="avg"><td>Moyenne</td><td>${Math.round(avgOf(R0.map(r => r.target)))}</td>${cols.map(c => `<td>${cellTxt(av[c])}</td>`).join('')}</tr></table></div>`;
+  if (R0.some(r => r.complete === false)) h += '<div class="recapSub">* essai incomplet</div>';
+  // écart moyen à la cible
+  const devs = cols.filter(c => c !== 'all').map(c => { const d = avgOf(R0.map(r => r[c] && r[c].tempo !== null ? r[c].tempo - r.target : null)); return d === null ? '' : `${SEGS[c].toLowerCase()} ${devTxt(d)}`; }).filter(Boolean);
+  if (devs.length) h += `<div class="recapLine">🎯 Écart moyen à la cible : ${devs.join(' · ')}</div>`;
+  if (cols.length === 3 && av.up && av.down && av.up.tempo !== null && av.down.tempo !== null){
+    const d = av.down.tempo - av.up.tempo;
+    h += `<div class="recapLine">↕️ ${Math.abs(d) < 3 ? 'Montée et descente au même tempo 👌' : d < 0 ? `Tu es <b>plus lent en descente</b> (${d} bpm en moyenne)` : `Tu es <b>plus rapide en descente</b> (+${d} bpm en moyenne)`}` +
+      (av.up.acc !== av.down.acc ? ` · justesse : montée ${av.up.acc} %, descente ${av.down.acc} %` : '') + '</div>';
+  }
+  if (R0.length >= 2){
+    const series = [];
+    for (const c of cols.filter(c => c !== 'all')) series.push({name: SEGS[c], color: c === 'up' ? '#ff9f43' : '#54a0ff', vals: R0.map(r => r[c] ? r[c].tempo : null)});
+    series.push({name: 'Cible', color: '#a3a8d1', dash: true, vals: R0.map(r => r.target)});
+    h += lineChart(series, R0.length, R0.map((r, i) => i + 1));
+  }
+  return h + '</div>';
+}
+
+/* Historique (dans ce navigateur) : agrégats par exercice et par jour */
+function dayKey(d){ d = d || new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function emptySeg(){ return {tS:0, tN:0, rS:0, rN:0, ok:0, tot:0, fok:0, fseen:0, dS:0, dN:0}; }
+function saveHistory(key, label, rec){
+  if (!rec.all) return;
+  const H = store.get('gdj.hist', {});
+  const X = H[key] = H[key] || {label, days:{}}; X.label = label;
+  const D = X.days[dayKey()] = X.days[dayKey()] || {n:0, clean:0, best:0, up:emptySeg(), down:emptySeg(), all:emptySeg()};
+  D.n++; if (rec.clean) D.clean++;
+  if (rec.clean && rec.all.tempo) D.best = Math.max(D.best, rec.all.tempo);
+  for (const c of ['up', 'down', 'all']){
+    const s = rec[c]; if (!s) continue; const a = D[c];
+    if (s.tempo !== null){ a.tS += s.tempo; a.tN++; a.dS += s.tempo - rec.target; a.dN++; }
+    if (s.reg !== null){ a.rS += s.reg; a.rN++; }
+    a.ok += s.ok; a.tot += s.n + s.wrong; a.fok += s.fok; a.fseen += s.fseen;
+  }
+  store.set('gdj.hist', H); renderHistory();
+}
+function histCell(a){
+  if (!a || !a.tot) return '—';
+  return `<b>${a.tN ? Math.round(a.tS / a.tN) : '—'}</b> bpm · ${Math.round(100 * a.ok / a.tot)} %` + (a.rN ? ` · rég. ${Math.round(a.rS / a.rN)} %` : '') +
+    (a.dN ? ` · <span class="dev">${(x => (x > 0 ? '+' : '') + x)(Math.round(a.dS / a.dN))}</span>` : '');
+}
+let histArm = 0;
+function renderHistory(){
+  const H = store.get('gdj.hist', {}), sel = $('histSel'), keys = Object.keys(H);
+  const cur = sel.dataset.chosen && H[sel.dataset.chosen] ? sel.dataset.chosen : (H[histKey()] ? histKey() : keys[0]);
+  sel.innerHTML = keys.map(k => `<option value="${k}">${H[k].label}</option>`).join('');
+  sel.classList.toggle('hidden', !keys.length); $('histClear').classList.toggle('hidden', !keys.length);
+  if (!keys.length || !cur){ $('histBody').innerHTML = '<div class="recapSub">Pas encore d\'historique : joue quelques gammes, il se remplit tout seul (un résumé par exercice et par jour).</div>'; return; }
+  sel.value = cur;
+  const X = H[cur], days = Object.keys(X.days).sort();
+  const dirOf = cur.split('|')[0].split('-')[2], cols = segCols(dirOf);
+  const fmt = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-BE', {weekday:'short', day:'numeric', month:'short'}); };
+  let h = `<div class="tblWrap"><table><tr><th>Jour</th><th>Essais</th>${cols.map(c => `<th>${SEGS[c]}</th>`).join('')}<th>Meilleur sans faute</th><th>Doigté</th></tr>`;
+  for (const k of days.slice().reverse().slice(0, 30)){
+    const D = X.days[k];
+    h += `<tr><td>${fmt(k)}</td><td>${D.n} <span class="recapSub">(${D.clean} ✅)</span></td>${cols.map(c => `<td>${histCell(D[c])}</td>`).join('')}<td>${D.best || '—'}</td><td>${D.all.fseen ? Math.round(100 * D.all.fok / D.all.fseen) + ' %' : '—'}</td></tr>`;
+  }
+  h += '</table></div><div class="recapSub">Par case : tempo moyen joué · % de notes justes · régularité · écart moyen à la cible.</div>';
+  if (days.length >= 2){
+    const series = cols.filter(c => c !== 'all').map(c => ({name: SEGS[c], color: c === 'up' ? '#ff9f43' : '#54a0ff', vals: days.map(k => X.days[k][c].tN ? X.days[k][c].tS / X.days[k][c].tN : null)}));
+    series.push({name: 'Meilleur sans faute', color: '#2ed573', vals: days.map(k => X.days[k].best || null)});
+    h += lineChart(series, days.length, days.map(k => k.slice(8) + '/' + k.slice(5, 7)));
+  }
+  $('histBody').innerHTML = h;
+}
+$('histSel').addEventListener('change', e => { e.target.dataset.chosen = e.target.value; renderHistory(); });
+$('histClear').addEventListener('click', e => {
+  const b = e.currentTarget; b.blur();
+  if (Date.now() - histArm > 4000){ histArm = Date.now(); b.textContent = 'Confirmer l\'effacement ?'; setTimeout(() => { b.textContent = 'Effacer cet historique'; }, 4000); return; }
+  const H = store.get('gdj.hist', {}); delete H[$('histSel').value]; store.set('gdj.hist', H);
+  $('histSel').dataset.chosen = ''; histArm = 0; b.textContent = 'Effacer cet historique'; renderHistory();
+});
 
 /* ---------- Analyse du tempo ---------- */
 function analyzeTempo(pts){
@@ -476,6 +667,7 @@ function startFree(rearm){
   for (const e of evs){ (seq[e.hand] = seq[e.hand] || []).push(e); ptr[e.hand] = 0; }
   R = {free:true, evs, N:S.oct, seq, ptr, started:false, done:false, wrong:0, lastT:0, viewBeat:-0.4, result:null};
   G.phase = 'free'; G.freeTry++;
+  if (!rearm) newSession();
   lockSettings(true); updateButtons();
   if (!rearm) setFeedback('⏱️ <b>Mode libre</b> : joue la gamme à ta vitesse. Le chrono démarre à ton premier <b>Do</b>.' + camLine());
 }
@@ -494,6 +686,7 @@ function freeNote(midi, ts){
   if (!best){
     if (!R.started){ flash(midi, 'n'); return; }
     R.wrong++; (R.wrongList = R.wrongList || []).push(midi); flash(midi, 'bad');
+    { const mh = R.seq.R ? 'R' : 'L', ne = R.seq[mh][R.ptr[mh]]; addWrongSeg(ne ? ne.seg : 'down'); }
     popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
     return;
   }
@@ -546,6 +739,7 @@ function endFree(){
   if (G.freeHist.length > 1) msg += `<div class="chips">${G.freeHist.map(b => `<span class="chip">${b}</span>`).join('<span class="chip" style="background:none">→</span>')}</div>`;
   setFeedback(msg); renderRecords();
   appendFinger(R.evs, false);
+  recordRound(R.evs, R.wrongSeg, S.bpm, complete && R.wrong === 0, complete);
 }
 
 /* ---------- Jugement des notes ---------- */
@@ -574,6 +768,7 @@ function onNote(midi, ts){
   }
   if (ts < R.t0 - R.goodW){ flash(midi, 'n'); return; }   // pendant le décompte : ignoré
   R.errors++; R.wrong++; G.combo = 0; (R.wrongList = R.wrongList || []).push(midi);
+  { const top = Math.max(0, ...R.evs.filter(e => e.seg === 'up').map(e => e.beat)); addWrongSeg(S.dir === 'down' ? 'down' : S.dir === 'up' || ts <= R.t0 + top * R.spb * 1000 + R.goodW ? 'up' : 'down'); }
   popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
   flash(midi, 'bad');
 }
@@ -719,6 +914,7 @@ function onSettings(){
   renderSettings(); previewEvs = buildEvents();
   if (G.phase !== 'play'){ G.bpm = S.bpm; }
   G.freeHist = []; G.freeTry = 0;
+  $('histSel').dataset.chosen = ''; renderHistory();
   resize(); renderRecords();
 }
 document.querySelectorAll('.seg').forEach(seg => {
@@ -954,7 +1150,7 @@ function tick(){
 }
 
 /* ---------- Démarrage ---------- */
-renderSettings(); previewEvs = buildEvents(); resize(); renderRecords(); updateButtons();
+renderSettings(); previewEvs = buildEvents(); resize(); renderRecords(); updateButtons(); renderHistory();
 try{
   if (navigator.permissions && navigator.requestMIDIAccess){
     navigator.permissions.query({name:'midi'}).then(p => { if (p.state === 'granted') connectMidi(); }).catch(() => {});
