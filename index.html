@@ -176,6 +176,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
         <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre <b>Do3 → Do5</b> sur toute la largeur.</li>
         <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : clique au <b>milieu du bord avant</b> du Do3 (do central), puis du Do4, puis du Do5. Échap pour annuler.</li>
         <li>Pose la main : chaque bout de doigt affiche son numéro et la touche sous lui (ex. <b>3 · Mi</b>). Si les touches sont fausses, recalibre. Si MD / MG sont inversées, coche « Inverser MD / MG ».</li>
+        <li>Pendant une partie (main droite, Do3 → Do5), le jeu regarde quel doigt est sur chaque touche jouée : pastille <b style="color:#2ed573">verte</b> = bon doigt (+30 pts), <b style="color:#ff4757">rouge</b> = mauvais doigt. Le résumé du doigté s'affiche en fin de gamme.</li>
       </ol>
       La première fois, le modèle de suivi des mains se télécharge (Internet nécessaire). La caméra ne marche pas dans la fenêtre d'aperçu de Claude : ouvre ce fichier directement dans Chrome ou Edge.
     </div>
@@ -394,6 +395,7 @@ function endRound(){
   const ta = analyzeTempo(R.evs.filter(e => e.hand === mainH && e.t !== undefined));
   if (ta) msg += tempoReport(ta, R.bpm, Math.round(ta.bpm));
   setFeedback(msg, {perfect:c.perfect, good:c.good, miss:c.miss, wrong:R.wrong});
+  appendFinger(R.evs, true);
   if (S.mode === 'game') saveRec();
   if (S.mode === 'game' && G.hearts <= 0){ gameOver(); return; }
   nextTimer = setTimeout(() => { if (G.phase === 'play') startRound(false); }, 1500);
@@ -484,6 +486,7 @@ function freeNote(midi, ts){
   if (!R.started){ R.started = true; setFeedback('⏱️ C\'est parti, le chrono tourne…'); }
   best.state = 'perfect'; best.t = ts; R.ptr[best.hand]++; R.lastT = ts;
   flash(midi, 'ok');
+  camCheck(best, midi);
   if (Object.keys(R.seq).every(h => R.ptr[h] >= R.seq[h].length)) endFree();
 }
 function freeTimes(){
@@ -527,6 +530,7 @@ function endFree(){
   msg += '<br><span style="color:var(--muted)">Pour rejouer, recommence simplement par Do.</span>';
   if (G.freeHist.length > 1) msg += `<div class="chips">${G.freeHist.map(b => `<span class="chip">${b}</span>`).join('<span class="chip" style="background:none">→</span>')}</div>`;
   setFeedback(msg); renderRecords();
+  appendFinger(R.evs, false);
 }
 
 /* ---------- Jugement des notes ---------- */
@@ -550,6 +554,7 @@ function onNote(midi, ts){
     G.score += (perfect ? 100 : 50) * mult();
     popup(perfect ? 'Parfait !' : (bestDt < 0 ? 'Bien · tôt' : 'Bien · tard'), perfect ? '#2ed573' : '#c5e43c', best.hand);
     flash(midi, 'ok');
+    camCheck(best, midi);
     return;
   }
   if (ts < R.t0 - R.goodW){ flash(midi, 'n'); return; }   // pendant le décompte : ignoré
@@ -558,7 +563,42 @@ function onNote(midi, ts){
   flash(midi, 'bad');
 }
 function mult(){ return Math.min(4, 1 + Math.floor(G.combo / 8)); }
-function popup(text, color, hand){ popups.push({text, color, hand, t:performance.now()}); }
+function popup(text, color, hand, row){ popups.push({text, color, hand, row: row || 0, t:performance.now()}); }
+
+/* ---------- v2 : vérification du doigté par la caméra ---------- */
+function camCheck(e, midi){
+  const cam = window.GDJcam;
+  if (!cam || !cam.ready()){ e.fing = 'off'; return; }
+  e.fing = 'wait';
+  const inGame = G.phase === 'play';
+  cam.watch(midi, S.hand === 'B' ? e.hand : null, (f, hand) => {
+    if (!f){ e.fing = 'unseen'; return; }
+    e.fingSeen = f; e.fing = f === e.finger ? 'ok' : 'bad';
+    cam.mark(hand, f, e.fing === 'ok');
+    if (e.fing === 'ok'){ if (inGame) G.score += 30; popup('✋ ✓', '#2ed573', e.hand, 1); }
+    else popup(`✋ ${e.finger} attendu, joué ${f}`, '#ff8fa0', e.hand, 1);
+  });
+}
+function fingerSummary(evs, inGame){
+  const seen = evs.filter(e => e.fing === 'ok' || e.fing === 'bad');
+  const unseen = evs.filter(e => e.fing === 'unseen').length;
+  if (!seen.length && !unseen) return '';
+  const ok = seen.filter(e => e.fing === 'ok').length, bad = seen.filter(e => e.fing === 'bad');
+  let h = `<div class="tempo">✋ Doigté : <b>${ok}/${seen.length}</b> juste${ok > 1 ? 's' : ''}` + (unseen ? ` · ${unseen} note${unseen > 1 ? 's' : ''} non vue${unseen > 1 ? 's' : ''} par la caméra` : '');
+  if (!bad.length && ok === evs.length){
+    h += ' · 🌟 <b>doigté parfait !</b>';
+    if (inGame){ G.score += 200; h += ' +200 pts'; }
+  }
+  if (bad.length){
+    const groups = {};
+    for (const e of bad){ const k = `${NAMES[e.pc]} : ${e.finger} attendu, ${e.fingSeen} joué`; groups[k] = (groups[k] || 0) + 1; }
+    h += '<br>À revoir : ' + Object.entries(groups).map(([k, n]) => `<b>${k}</b>` + (n > 1 ? ` (×${n})` : '')).join(' · ');
+  }
+  return h + '</div>';
+}
+function appendFinger(evs, inGame){
+  setTimeout(() => { const h = fingerSummary(evs, inGame); if (h) $('feedback').insertAdjacentHTML('beforeend', h); }, 450);
+}
 function flash(midi, kind){ keyFlash.set(midi, {kind, t:performance.now()}); }
 
 /* ---------- MIDI ---------- */
@@ -752,15 +792,17 @@ function drawLane(now){
     c.fillStyle = txt; c.textAlign = 'center'; c.font = `600 ${rad >= 21 ? 14 : 12}px Fredoka, sans-serif`;
     c.fillText(NAMES[e.pc], x, y + 1);
     // doigté
-    c.beginPath(); c.arc(x, y - rad - 9, 9, 0, Math.PI * 2); c.fillStyle = '#ffd166'; c.fill();
-    c.fillStyle = '#2a1d00'; c.font = '700 11px Fredoka, sans-serif'; c.fillText(String(e.finger), x, y - rad - 8);
+    const fb = e.fing === 'ok' ? '#2ed573' : e.fing === 'bad' ? '#ff4757' : '#ffd166';
+    c.beginPath(); c.arc(x, y - rad - 9, 9, 0, Math.PI * 2); c.fillStyle = fb; c.fill();
+    c.fillStyle = e.fing === 'bad' ? '#fff' : '#2a1d00'; c.font = '700 11px Fredoka, sans-serif'; c.fillText(String(e.finger), x, y - rad - 8);
     c.globalAlpha = 1;
   }
   // messages
   for (let i = popups.length - 1; i >= 0; i--){
     const p = popups[i], age = (now - p.t) / 750;
     if (age > 1){ popups.splice(i, 1); continue; }
-    const y = (rows[p.hand] !== undefined ? rows[p.hand] : LH / 2) - rad - 30 - age * 16;
+    const base = rows[p.hand] !== undefined ? rows[p.hand] : LH / 2;
+    const y = p.row ? base + rad + 18 - age * 8 : base - rad - 30 - age * 16;
     c.globalAlpha = 1 - age; c.fillStyle = p.color; c.font = '700 16px Fredoka, sans-serif'; c.textAlign = 'left';
     c.fillText(p.text, hitX + 10, Math.max(12, y));
     c.globalAlpha = 1;
@@ -909,6 +951,8 @@ let hands = [];                                                  // [{hand:'R'|'
 let cal = store.get('gdj.cal', null);                             // {p:[[x,y]×3] normalisés}
 let calPts = null;                                                // calibrage en cours
 let fps = 0, fpsN = 0, fpsT = performance.now();
+const watches = [], marks = new Map();
+const WATCH_MS = 350;            // durée d'observation après chaque note (latence de la caméra Wi-Fi)
 $('swapHands').checked = !!store.get('gdj.swapHands', false);
 
 function status(html){ $('camStatus').innerHTML = html; }
@@ -1032,6 +1076,7 @@ function detect(){
     let hand = lab === 'Left' ? 'L' : 'R'; if (swap) hand = hand === 'L' ? 'R' : 'L';
     return {hand, pts: lm.map(p => ({x: p.x * cv.width, y: p.y * cv.height}))};
   });
+  for (const w of watches){ const r = fingerOnKey(w.midi, w.hand); if (r){ const k = r.hand + r.finger; w.votes[k] = (w.votes[k] || 0) + 1; } }
   fpsN++;
   const now = performance.now(); if (now - fpsT > 1000){ fps = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; renderStatus(); }
 }
@@ -1039,6 +1084,7 @@ function draw(){
   if (!stream || video.readyState < 2) return;
   if (cv.width !== video.videoWidth || cv.height !== video.videoHeight){ cv.width = video.videoWidth; cv.height = video.videoHeight; }
   const W = cv.width, H = cv.height, sc = W / 900;               // échelle des traits/textes
+  const compact = $('settings').classList.contains('locked');      // pendant une partie : affichage allégé
   cx.drawImage(video, 0, 0, W, H);
   // calibrage
   const g = geom();
@@ -1048,6 +1094,7 @@ function draw(){
     cx.stroke();
     cx.font = `600 ${Math.round(12 * sc)}px Fredoka, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
     for (let s = 0; s <= NW; s++){
+      if (compact && s % 7 !== 0) continue;
       const b = keyPoint(g, s - 0.5); cx.fillStyle = 'rgba(255,159,67,0.9)'; cx.fillRect(b.x - 1 * sc, b.y - 7 * sc, 2 * sc, 14 * sc);
       const p = keyPoint(g, s), lbl = whiteName(s);
       cx.fillStyle = 'rgba(15,17,48,0.75)'; const w = cx.measureText(lbl).width + 8 * sc;
@@ -1069,10 +1116,11 @@ function draw(){
     cx.fillStyle = 'rgba(15,17,48,0.8)'; cx.font = `700 ${Math.round(14 * sc)}px Fredoka, sans-serif`;
     cx.fillRect(w.x - 18 * sc, w.y + 8 * sc, 36 * sc, 20 * sc); cx.fillStyle = '#fff'; cx.fillText(h.hand === 'R' ? 'MD' : 'MG', w.x, w.y + 18 * sc);
     for (const f of [1,2,3,4,5]){
-      const p = h.pts[TIP[f]];
-      cx.fillStyle = FCOL[f]; cx.beginPath(); cx.arc(p.x, p.y, 8 * sc, 0, Math.PI * 2); cx.fill();
+      const p = h.pts[TIP[f]], mk = marks.get(h.hand + f), fresh = mk && performance.now() - mk.t < 700;
+      if (fresh){ cx.strokeStyle = mk.ok ? '#2ed573' : '#ff4757'; cx.lineWidth = 4 * sc; cx.beginPath(); cx.arc(p.x, p.y, 14 * sc, 0, Math.PI * 2); cx.stroke(); }
+      cx.fillStyle = fresh ? (mk.ok ? '#2ed573' : '#ff4757') : FCOL[f]; cx.beginPath(); cx.arc(p.x, p.y, 8 * sc, 0, Math.PI * 2); cx.fill();
       cx.fillStyle = '#111'; cx.font = `700 ${Math.round(11 * sc)}px Fredoka, sans-serif`; cx.fillText(String(f), p.x, p.y + 0.5);
-      if (g){
+      if (g && !compact){
         const s = keyIndexOf(g, p), i = Math.round(s);
         if (i >= 0 && i <= NW){
           const lbl = `${f} · ${whiteName(i).replace(/\d/, '')}`;
@@ -1084,7 +1132,16 @@ function draw(){
     }
   }
 }
-function loop(){ detect(); draw(); requestAnimationFrame(loop); }
+function expireWatches(){
+  const now = performance.now();
+  for (let i = watches.length - 1; i >= 0; i--){
+    const w = watches[i]; if (now - w.t < WATCH_MS) continue;
+    watches.splice(i, 1);
+    let best = null, bn = 0; for (const k in w.votes) if (w.votes[k] > bn){ bn = w.votes[k]; best = k; }
+    try{ best ? w.cb(+best[1], best[0]) : w.cb(null, null); }catch(e){ console.error(e); }
+  }
+}
+function loop(){ detect(); expireWatches(); draw(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
 
 function renderStatus(){
@@ -1104,9 +1161,12 @@ $('calClear').addEventListener('click', e => { e.currentTarget.blur(); cal = nul
 $('swapHands').addEventListener('change', e => store.set('gdj.swapHands', e.target.checked));
 
 // Pont pour l'étape 3 (vérification du doigté pendant le jeu)
+function fingerOnKey(midi, hand){ return window.GDJcam.fingerOnKey(midi, hand); }
 window.GDJcam = {
   ready: () => !!(stream && landmarker && cal),
   hands: () => hands,
+  watch(midi, hand, cb){ const w = {midi, hand, cb, t: performance.now(), votes:{}}; const r = this.fingerOnKey(midi, hand); if (r) w.votes[r.hand + r.finger] = 1; watches.push(w); },
+  mark(hand, finger, ok){ marks.set(hand + finger, {ok, t: performance.now()}); },
   fingerOnKey(midi, hand){
     const g = geom(); if (!g) return null;
     let best = null, bd = Infinity;
