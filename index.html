@@ -407,6 +407,7 @@ function endRound(){
   const mainH = R.evs.some(e => e.hand === 'R') ? 'R' : 'L';
   const ta = analyzeTempo(R.evs.filter(e => e.hand === mainH && e.t !== undefined));
   if (ta) msg += tempoReport(ta, R.bpm, Math.round(ta.bpm));
+  msg += wrongReport(R.wrongList);
   setFeedback(msg, {perfect:c.perfect, good:c.good, miss:c.miss, wrong:R.wrong});
   appendFinger(R.evs, true);
   if (S.mode === 'game') saveRec();
@@ -492,8 +493,8 @@ function freeNote(midi, ts){
   }
   if (!best){
     if (!R.started){ flash(midi, 'n'); return; }
-    R.wrong++; flash(midi, 'bad');
-    popup('Fausse note', '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
+    R.wrong++; (R.wrongList = R.wrongList || []).push(midi); flash(midi, 'bad');
+    popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
     return;
   }
   if (!R.started){ R.started = true; setFeedback('⏱️ C\'est parti, le chrono tourne…'); }
@@ -527,6 +528,7 @@ function endFree(){
   R.result = {bpm, npm, reg};
   const ta = analyzeTempo(R.seq[R.seq.R ? 'R' : 'L'].filter(e => e.t !== undefined));
   let msg = `🏃 <b>${bpm} bpm</b> en ${RHY[R.N]} (${Math.round(npm)} notes/min) · régularité <b>${reg} %</b> · ${R.wrong} fausse${R.wrong > 1 ? 's' : ''} note${R.wrong > 1 ? 's' : ''}.`;
+  msg += wrongReport(R.wrongList);
   if (!complete) msg += '<br>Incomplet (pause de plus de 4 s) : pas comptée pour le record.';
   else {
     G.freeHist.push(bpm); if (G.freeHist.length > 8) G.freeHist.shift();
@@ -571,11 +573,18 @@ function onNote(midi, ts){
     return;
   }
   if (ts < R.t0 - R.goodW){ flash(midi, 'n'); return; }   // pendant le décompte : ignoré
-  R.errors++; R.wrong++; G.combo = 0;
-  popup('Fausse note', '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
+  R.errors++; R.wrong++; G.combo = 0; (R.wrongList = R.wrongList || []).push(midi);
+  popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
   flash(midi, 'bad');
 }
 function mult(){ return Math.min(4, 1 + Math.floor(G.combo / 8)); }
+function noteName(m){ return NAMES[m % 12] + (Math.floor(m / 12) - 2); }
+function wrongReport(list){
+  if (!list || !list.length) return '';
+  const g = {}; for (const m of list){ const k = noteName(m); g[k] = (g[k] || 0) + 1; }
+  return '<br>Fausses notes jouées : ' + Object.entries(g).map(([k, n]) => `<b>${k}</b>` + (n > 1 ? ` (×${n})` : '')).join(', ') +
+    (dupCount ? ` · <span style="color:var(--muted)">${dupCount} note${dupCount > 1 ? 's' : ''} reçue${dupCount > 1 ? 's' : ''} en double ignorée${dupCount > 1 ? 's' : ''}</span>` : '');
+}
 function popup(text, color, hand, row){ popups.push({text, color, hand, row: row || 0, t:performance.now()}); }
 
 /* ---------- v2 : vérification du doigté par la caméra ---------- */
@@ -625,10 +634,16 @@ function flash(midi, kind){ keyFlash.set(midi, {kind, t:performance.now()}); }
 /* ---------- MIDI ---------- */
 function midiStatus(cls, txt){ $('midiDot').className = 'dot ' + cls; $('midiText').textContent = txt; }
 function help(html){ const h = $('midiHelp'); if (html){ h.innerHTML = html; h.classList.remove('hidden'); } else h.classList.add('hidden'); }
+const lastOn = new Map(); let dupCount = 0;
 function onMidi(ev){
   const d = ev.data; if (!d || d.length < 3) return;
   const cmd = d[0] & 0xf0;
-  if (cmd === 0x90 && d[2] > 0){ liveOn(d[1], d[2]); onNote(d[1], ev.timeStamp || performance.now()); }
+  if (cmd === 0x90 && d[2] > 0){
+    const ts = ev.timeStamp || performance.now(), prev = lastOn.get(d[1]);
+    lastOn.set(d[1], ts);
+    if (prev !== undefined && ts - prev < 40){ dupCount++; return; }   // même note reçue deux fois (plusieurs entrées MIDI) : ignorée
+    liveOn(d[1], d[2]); onNote(d[1], ts);
+  }
   else if (cmd === 0x80 || cmd === 0x90) liveOff(d[1]);
 }
 async function connectMidi(){
