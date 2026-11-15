@@ -36,6 +36,7 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .hidden{display:none!important}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px 16px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px;transition:opacity .2s}
 .settings.locked{opacity:.45;pointer-events:none}
+.set.off{opacity:.35;pointer-events:none}
 .set.wide{grid-column:span 2}
 @media (max-width:700px){.set.wide{grid-column:auto}}
 .set label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
@@ -115,9 +116,12 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="seg" data-key="pat"><button data-v="scale">Gamme</button><button data-v="arp">Arpège Do-Mi-Sol</button></div></div>
     <div class="set"><label>Main</label>
       <div class="seg" data-key="hand"><button data-v="R">Droite</button><button data-v="L">Gauche</button><button data-v="B">Deux mains</button></div></div>
-    <div class="set"><label>Sens</label>
+    <div class="set wide"><label>Enchaînement des octaves <small>(une série sans pause, palier par palier, toujours en aller-retour)</small></label>
+      <div class="seg" data-key="chain"><button data-v="0">Non</button><button data-v="234">2 → 3 → 4</button><button data-v="1234">1 → 2 → 3 → 4</button></div>
+      <div class="seg" data-key="chainMode" id="chainModeSeg" style="margin-top:6px"><button data-v="pulse">🚀 Accélère (même pulsation)</button><button data-v="fingers">🟰 Même vitesse de doigts</button></div></div>
+    <div class="set" id="dirSet"><label>Sens</label>
       <div class="seg" data-key="dir"><button data-v="ar">Aller-retour</button><button data-v="up">Montée</button><button data-v="down">Descente</button></div></div>
-    <div class="set wide"><label>Octaves (et rythme)</label>
+    <div class="set wide" id="octSet"><label>Octaves (et rythme)</label>
       <div class="seg" data-key="oct"><button data-v="1">1 · noires</button><button data-v="2">2 · croches</button><button data-v="3">3 · triolets</button><button data-v="4">4 · doubles</button></div></div>
     <div class="set"><label><span id="lblTempo">Tempo de départ</span> <small>(tape la valeur ou utilise − / +)</small></label>
       <div class="num"><button data-step="-1" aria-label="moins vite">−</button><input id="bpmIn" type="number" min="30" max="240" step="1" inputmode="numeric"><button data-step="1" aria-label="plus vite">+</button><span class="unit">bpm</span></div></div>
@@ -176,6 +180,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Gamme sans faute</b> : bonus et le tempo monte du <b>palier</b> choisi (+1 à +8, ou fixe). Métronome coupé : bonus ×1,5. Toutes les notes en « Parfait » : bonus doublé 🌟</li>
       <li>Une erreur (note ratée ou fausse note) te fait perdre un cœur. 0 cœur = fin de partie. En mode <b>Entraînement</b>, pas de cœurs et pas de record.</li>
       <li><b>Arpège Do-Mi-Sol</b> : même principe, sur 1 à 4 octaves (1 octave = noires… 4 = doubles-croches). Doigtés : main droite (1-2-3) × octaves + 5 en montant ; main gauche 5-4-2 puis 1-4-2… et 1 sur le dernier Do. En descendant, l'inverse.</li>
+      <li><b>Enchaînement 2 → 3 → 4</b> : une seule série sans pause, en aller-retour, de 2 octaves (croches) à 3 (triolets) puis 4 (doubles-croches) ; le Do final d'un palier est le premier du suivant. « Accélère » garde la pulsation (les notes vont plus vite), « Même vitesse de doigts » garde la vitesse des notes (la pulsation ralentit). Le tempo affiché est celui du premier palier.</li>
       <li><b>Pause pour revoir</b> : à la fin de chaque série, le jeu s'arrête et la piste montre toute la série (couleurs, doigté, trait d'avance/retard). Espace = série suivante.</li>
       <li><b>Stop</b> affiche le <b>récap de la séance</b> : par essai, montée / descente / total (tempo joué, % de notes justes, régularité), moyennes et écart à la cible. L'<b>historique</b> garde un résumé par exercice et par jour.</li>
       <li><b>Mode Libre ⏱️</b> : pas de métronome. Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
@@ -205,7 +210,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', stepUp:4, metro:'1', pat:'scale', autoNext:'1'}, store.get('gdj.settings', {}));
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', stepUp:4, metro:'1', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0;
 
 const G = {phase:'idle', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:0};
@@ -215,10 +220,15 @@ G.freeHist = []; G.freeTry = 0;
 const popups = [], keyFlash = new Map();
 
 /* ---------- Gamme et doigtés ---------- */
+function levels(){ return S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct]; }
+function isChain(){ return S.chain === '234' || S.chain === '1234'; }
+// Une série = un ou plusieurs paliers (octaves) ; en enchaînement, le Do final d'un palier est le premier du suivant
 function buildEvents(){
-  const N = S.oct, hands = S.hand === 'B' ? ['L','R'] : [S.hand], evs = [];
-  for (const h of hands){
-    const arp = S.pat === 'arp', steps = arp ? [0,4,7] : STEPS;
+  const L = levels(), chain = L.length > 1, dir = chain ? 'ar' : S.dir, N0 = L[0];
+  const pulse = S.chainMode !== 'fingers';
+  const hands = S.hand === 'B' ? ['L','R'] : [S.hand], evs = [], grid = [];
+  const arp = S.pat === 'arp', steps = arp ? [0,4,7] : STEPS;
+  function levelNotes(h, N){
     const up = [];
     for (let o = 0; o < N; o++) for (const s of steps) up.push(START[h] + 12*o + s);
     up.push(START[h] + 12*N);
@@ -240,13 +250,26 @@ function buildEvents(){
       fUp = h === 'R' ? rhUp : [...rhUp].reverse();
       fDown = h === 'R' ? [...rhUp].reverse() : [...rhUp];
     }
-    let notes, fing;
-    if (S.dir === 'up'){ notes = up; fing = fUp; }
-    else if (S.dir === 'down'){ notes = down; fing = fDown; }
-    else { notes = up.concat(down.slice(1)); fing = fUp.concat(fDown.slice(1)); }
-    notes.forEach((m, i) => evs.push({hand:h, midi:m, pc:m % 12, finger:fing[i], beat:i / N, state:'pending', dt:0,
-      seg: S.dir === 'down' ? 'down' : (S.dir === 'up' || i < up.length ? 'up' : 'down')}));
+    if (dir === 'up') return {notes: up, fing: fUp, upLen: up.length};
+    if (dir === 'down') return {notes: down, fing: fDown, upLen: 0};
+    return {notes: up.concat(down.slice(1)), fing: fUp.concat(fDown.slice(1)), upLen: up.length};
   }
+  hands.forEach((h, hi) => {
+    let offset = 0;
+    L.forEach((N, k) => {
+      const {notes, fing, upLen} = levelNotes(h, N);
+      const step = pulse ? 1 / N : 1 / N0;                       // durée d'une note, en temps de base
+      notes.forEach((m, i) => {
+        if (k > 0 && i === 0) return;                            // Do partagé avec le palier précédent
+        evs.push({hand:h, midi:m, pc:m % 12, finger:fing[i], beat:offset + i * step, step, lvl:N, state:'pending', dt:0,
+                  seg: dir === 'down' ? 'down' : (dir === 'up' || i < upLen ? 'up' : 'down')});
+      });
+      const beats = (notes.length - 1) / N, beatLen = pulse ? 1 : N / N0;   // temps du palier
+      if (hi === 0) for (let j = 0; j < beats + (k === L.length - 1 ? 1 : 0); j++) grid.push({b: offset + j * beatLen, num: j % 4 + 1, acc: j % 4 === 0, lvl: N, first: j === 0});
+      offset += (notes.length - 1) * step;
+    });
+  });
+  evs.grid = grid; evs.levels = L; evs.spN = Math.max(...L.map(N => pulse ? N : N0));
   return evs;
 }
 
@@ -313,20 +336,21 @@ function liveOff(midi){ const n = live.get(midi); if (n){ release(n, ctx.current
 /* ---------- Tours ---------- */
 function startRound(demo){
   audio();
-  const evs = buildEvents(), N = S.oct;
+  const evs = buildEvents(), N = evs.spN;
   const bpm = demo ? S.bpm : G.bpm, spb = 60 / bpm;
   const lastBeat = Math.max(...evs.map(e => e.beat));
-  const interval = spb * 1000 / N, lead = 0.12;
+  for (const e of evs){ const iv = e.step * spb * 1000; e.pw = Math.min(70, iv * 0.22); e.gw = Math.min(160, iv * 0.45); }
+  const lead = 0.12;
   const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
   const ctxNow = ctx.currentTime, perfNow = performance.now();
   const gain = ctx.createGain(); gain.connect(ctx.destination);
   const a0 = ctxNow + lead + COUNT_IN * spb;
   for (let k = 0; k < COUNT_IN; k++) click(gain, ctxNow + lead + k * spb, k === 0);
-  if (S.metro !== '0') for (let b = 0; b <= Math.ceil(lastBeat); b++) click(gain, a0 + b * spb, b % 4 === 0);
-  if (demo) evs.forEach(e => pianoNote(gain, a0 + e.beat * spb, e.midi, spb / N * 1.02, 90));
+  if (S.metro !== '0') for (const g of evs.grid) click(gain, a0 + g.b * spb, g.acc || g.first);
+  if (demo) evs.forEach(e => pianoNote(gain, a0 + e.beat * spb, e.midi, e.step * spb * 1.02, 90));
   R = {evs, N, bpm, spb, lastBeat, demo, gain, done:false, endBeat:0, errors:0, wrong:0,
        t0: perfNow + (lead + COUNT_IN * spb) * 1000 + outLat + (demo ? 0 : S.lat),
-       perfectW: Math.min(70, interval * 0.22), goodW: Math.min(160, interval * 0.45)};
+       goodW: Math.max(...evs.map(e => e.gw))};
   if (!demo) G.round++;
 }
 function silence(){
@@ -420,15 +444,16 @@ function gameOver(){
 function hideOverlay(){ $('overlay').classList.add('hidden'); }
 
 /* ---------- Récap de séance & historique ---------- */
-const SEGS = {up:'Montée', down:'Descente', all:'Total'};
-function cfgLabel(){ return `${PAT_TXT[S.pat]} · ${HAND_TXT[S.hand]} · ${S.oct} octave${S.oct > 1 ? 's' : ''} (${RHY[S.oct]}) · ${DIR_TXT[S.dir]}`; }
+const SEGS = {up:'Montée', down:'Descente', all:'Total', L1:'1 octave', L2:'2 octaves', L3:'3 octaves', L4:'4 octaves'};
+const SEGCOL = {up:'#ff9f43', down:'#54a0ff', L1:'#c18cff', L2:'#ff9f43', L3:'#54a0ff', L4:'#2ed573'};
+function cfgLabel(){ return `${PAT_TXT[S.pat]} · ${HAND_TXT[S.hand]} · ${octTxt()}` + (isChain() ? '' : ` · ${DIR_TXT[S.dir]}`); }
 function histKey(){ return cfgKey() + (S.mode === 'free' ? '|libre' : '|jeu'); }
-function newSession(){ G.session = {key: histKey(), label: cfgLabel() + (S.mode === 'free' ? ' · mode libre' : ' · jeu / entraînement'), dir: S.dir, mode: S.mode, rounds: []}; }
+function newSession(){ G.session = {key: histKey(), label: cfgLabel() + (S.mode === 'free' ? ' · mode libre' : ' · jeu / entraînement'), dir: S.dir, mode: S.mode, rounds: [], cols: isChain() ? levels().map(n => 'L' + n).concat('all') : segCols(S.dir)}; }
 function addWrongSeg(seg){ (R.wrongSeg = R.wrongSeg || {up:0, down:0})[seg]++; }
 function avgOf(v){ v = v.filter(x => x !== null && x !== undefined && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
 // Statistiques d'un segment (montée, descente ou total) d'un essai
 function segStats(evs, seg, wrongN){
-  const E = seg === 'all' ? evs : evs.filter(e => e.seg === seg);
+  const E = seg === 'all' ? evs : seg[0] === 'L' ? evs.filter(e => e.lvl === +seg.slice(1)) : evs.filter(e => e.seg === seg);
   if (!E.length) return null;
   const ok = E.filter(e => e.state === 'perfect' || e.state === 'good').length;
   const mainH = E.some(e => e.hand === 'R') ? 'R' : 'L';
@@ -453,7 +478,9 @@ function segStats(evs, seg, wrongN){
 }
 function roundRec(evs, wrongSeg, target, clean, complete){
   const w = wrongSeg || {up:0, down:0};
-  return {target, clean, complete, up: segStats(evs, 'up', w.up), down: segStats(evs, 'down', w.down), all: segStats(evs, 'all', w.up + w.down)};
+  const rec = {target, clean, complete, up: segStats(evs, 'up', w.up), down: segStats(evs, 'down', w.down), all: segStats(evs, 'all', w.up + w.down)};
+  if (evs.levels && evs.levels.length > 1) for (const N of evs.levels) rec['L' + N] = segStats(evs, 'L' + N, 0);
+  return rec;
 }
 // Enregistre un essai dans la séance et (une fois le doigté connu) dans l'historique
 function recordRound(evs, wrongSeg, target, clean, complete){
@@ -497,7 +524,7 @@ function segCols(dir){ return dir === 'up' ? ['up'] : dir === 'down' ? ['down'] 
 function devTxt(d){ d = Math.round(d); return Math.abs(d) <= 2 ? 'pile dans le tempo 👌' : d > 0 ? `<b>+${d}</b> (trop vite)` : `<b>${d}</b> (trop lent)`; }
 function recapHTML(sess){
   if (!sess || !sess.rounds.length) return '';
-  const R0 = sess.rounds.filter(r => r.all), cols = segCols(sess.dir);
+  const R0 = sess.rounds.filter(r => r.all), cols = sess.cols || segCols(sess.dir);
   if (!R0.length) return '';
   const clean = R0.filter(r => r.clean).length;
   let h = `<div class="recap"><div class="recapT">📊 Récap de la séance — ${sess.label}</div>
@@ -510,14 +537,15 @@ function recapHTML(sess){
   // écart moyen à la cible
   const devs = cols.filter(c => c !== 'all').map(c => { const d = avgOf(R0.map(r => r[c] && r[c].tempo !== null ? r[c].tempo - r.target : null)); return d === null ? '' : `${SEGS[c].toLowerCase()} ${devTxt(d)}`; }).filter(Boolean);
   if (devs.length) h += `<div class="recapLine">🎯 Écart moyen à la cible : ${devs.join(' · ')}</div>`;
-  if (cols.length === 3 && av.up && av.down && av.up.tempo !== null && av.down.tempo !== null){
+  av.up = av.up || avgSeg(R0.map(r => r.up)); av.down = av.down || avgSeg(R0.map(r => r.down));
+  if (av.up && av.down && av.up.tempo !== null && av.down.tempo !== null){
     const d = av.down.tempo - av.up.tempo;
     h += `<div class="recapLine">↕️ ${Math.abs(d) < 3 ? 'Montée et descente au même tempo 👌' : d < 0 ? `Tu es <b>plus lent en descente</b> (${d} bpm en moyenne)` : `Tu es <b>plus rapide en descente</b> (+${d} bpm en moyenne)`}` +
       (av.up.acc !== av.down.acc ? ` · justesse : montée ${av.up.acc} %, descente ${av.down.acc} %` : '') + '</div>';
   }
   if (R0.length >= 2){
     const series = [];
-    for (const c of cols.filter(c => c !== 'all')) series.push({name: SEGS[c], color: c === 'up' ? '#ff9f43' : '#54a0ff', vals: R0.map(r => r[c] ? r[c].tempo : null)});
+    for (const c of cols.filter(c => c !== 'all')) series.push({name: SEGS[c], color: SEGCOL[c], vals: R0.map(r => r[c] ? r[c].tempo : null)});
     series.push({name: 'Cible', color: '#a3a8d1', dash: true, vals: R0.map(r => r.target)});
     h += lineChart(series, R0.length, R0.map((r, i) => i + 1));
   }
@@ -534,8 +562,8 @@ function saveHistory(key, label, rec){
   const D = X.days[dayKey()] = X.days[dayKey()] || {n:0, clean:0, best:0, up:emptySeg(), down:emptySeg(), all:emptySeg()};
   D.n++; if (rec.clean) D.clean++;
   if (rec.clean && rec.all.tempo) D.best = Math.max(D.best, rec.all.tempo);
-  for (const c of ['up', 'down', 'all']){
-    const s = rec[c]; if (!s) continue; const a = D[c];
+  for (const c of ['up', 'down', 'all', 'L1', 'L2', 'L3', 'L4']){
+    const s = rec[c]; if (!s) continue; const a = D[c] = D[c] || emptySeg();
     if (s.tempo !== null){ a.tS += s.tempo; a.tN++; a.dS += s.tempo - rec.target; a.dN++; }
     if (s.reg !== null){ a.rS += s.reg; a.rN++; }
     a.ok += s.ok; a.tot += s.n + s.wrong; a.fok += s.fok; a.fseen += s.fseen;
@@ -556,7 +584,7 @@ function renderHistory(){
   if (!keys.length || !cur){ $('histBody').innerHTML = '<div class="recapSub">Pas encore d\'historique : joue quelques gammes, il se remplit tout seul (un résumé par exercice et par jour).</div>'; return; }
   sel.value = cur;
   const X = H[cur], days = Object.keys(X.days).sort();
-  const dirOf = cur.split('|')[0].split('-')[2], cols = segCols(dirOf);
+  const tok = cur.split('|')[0].split('-'), cols = tok[1][0] === 'c' ? tok[1].slice(1).replace(/[pf]$/, '').split('').map(n => 'L' + n).concat('all') : segCols(tok[2]);
   const fmt = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-BE', {weekday:'short', day:'numeric', month:'short'}); };
   let h = `<div class="tblWrap"><table><tr><th>Jour</th><th>Essais</th>${cols.map(c => `<th>${SEGS[c]}</th>`).join('')}<th>Meilleur sans faute</th><th>Doigté</th></tr>`;
   for (const k of days.slice().reverse().slice(0, 30)){
@@ -565,7 +593,7 @@ function renderHistory(){
   }
   h += '</table></div><div class="recapSub">Par case : tempo moyen joué · % de notes justes · régularité · écart moyen à la cible.</div>';
   if (days.length >= 2){
-    const series = cols.filter(c => c !== 'all').map(c => ({name: SEGS[c], color: c === 'up' ? '#ff9f43' : '#54a0ff', vals: days.map(k => X.days[k][c].tN ? X.days[k][c].tS / X.days[k][c].tN : null)}));
+    const series = cols.filter(c => c !== 'all').map(c => ({name: SEGS[c], color: SEGCOL[c], vals: days.map(k => X.days[k][c] && X.days[k][c].tN ? X.days[k][c].tS / X.days[k][c].tN : null)}));
     series.push({name: 'Meilleur sans faute', color: '#2ed573', vals: days.map(k => X.days[k].best || null)});
     h += lineChart(series, days.length, days.map(k => k.slice(8) + '/' + k.slice(5, 7)));
   }
@@ -623,7 +651,7 @@ function startFree(rearm){
   silence(); hideOverlay();
   const evs = buildEvents(), seq = {}, ptr = {};
   for (const e of evs){ (seq[e.hand] = seq[e.hand] || []).push(e); ptr[e.hand] = 0; }
-  R = {free:true, evs, N:S.oct, seq, ptr, started:false, done:false, wrong:0, lastT:0, viewBeat:-0.4, result:null};
+  R = {free:true, evs, N:levels()[0], seq, ptr, started:false, done:false, wrong:0, lastT:0, viewBeat:-0.4, result:null};
   G.phase = 'free'; G.freeTry++;
   if (!rearm) newSession();
   lockSettings(true); updateButtons();
@@ -707,13 +735,13 @@ function onNote(midi, ts){
   for (const e of R.evs){
     if (e.state !== 'pending' || e.pc !== pc) continue;
     const dt = ts - (R.t0 + e.beat * R.spb * 1000);
-    if (Math.abs(dt) <= R.goodW){
+    if (Math.abs(dt) <= e.gw){
       const d = Math.abs(dt) + Math.abs(midi - e.midi) * 0.01;
       if (d < bestD){ bestD = d; best = e; bestDt = dt; }
     }
   }
   if (best){
-    const perfect = Math.abs(bestDt) <= R.perfectW;
+    const perfect = Math.abs(bestDt) <= best.pw;
     best.state = perfect ? 'perfect' : 'good'; best.dt = bestDt; best.t = ts;
     G.combo++; G.bestCombo = Math.max(G.bestCombo, G.combo);
     G.score += (perfect ? 100 : 50) * mult();
@@ -776,7 +804,8 @@ async function connectMidi(){
 }
 
 /* ---------- Records ---------- */
-function cfgKey(){ return `${S.hand}-${S.oct}-${S.dir}` + (S.pat === 'arp' ? '-arp' : ''); }
+function cfgKey(){ return isChain() ? `${S.hand}-c${S.chain}${S.chainMode === 'fingers' ? 'f' : 'p'}-ar` + (S.pat === 'arp' ? '-arp' : '') : `${S.hand}-${S.oct}-${S.dir}` + (S.pat === 'arp' ? '-arp' : ''); }
+function octTxt(){ return isChain() ? `${S.chain.split('').join('→')} octaves enchaînées (${S.chainMode === 'fingers' ? 'même vitesse de doigts' : 'accélère'})` : `${S.oct} octave${S.oct > 1 ? 's' : ''} (${RHY[S.oct]})`; }
 function today(){ const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
 function getRec(){
   const r = Object.assign({best:0, tempo:0, day:'', dayBest:0}, store.get('gdj.records', {})[cfgKey()] || {});
@@ -792,11 +821,11 @@ function renderRecords(){
   if (S.mode === 'free'){
     const f = Object.assign({best:0, day:'', dayBest:0}, store.get('gdj.free', {})[cfgKey()] || {});
     const dayBest = f.day === today() ? f.dayBest : 0;
-    $('records').innerHTML = `⏱️ ${PAT_TXT[S.pat]} · ${HAND_TXT[S.hand]} · ${S.oct} octave${S.oct > 1 ? 's' : ''} · ${DIR_TXT[S.dir]} — record de vitesse <b>${f.best || '—'}</b> bpm en ${RHY[S.oct]} · aujourd'hui <b>${dayBest || '—'}</b>`;
+    $('records').innerHTML = `⏱️ ${cfgLabel()} — record de vitesse <b>${f.best || '—'}</b> bpm en ${RHY[S.oct]} · aujourd'hui <b>${dayBest || '—'}</b>`;
     return;
   }
   const r = getRec();
-  $('records').innerHTML = `🏆 ${PAT_TXT[S.pat]} · ${HAND_TXT[S.hand]} · ${S.oct} octave${S.oct > 1 ? 's' : ''} · ${DIR_TXT[S.dir]} — record <b>${r.best}</b> pts · aujourd'hui <b>${r.dayBest}</b> · tempo max sans faute <b>${r.tempo || '—'}</b>`;
+  $('records').innerHTML = `🏆 ${cfgLabel()} — record <b>${r.best}</b> pts · aujourd'hui <b>${r.dayBest}</b> · tempo max sans faute <b>${r.tempo || '—'}</b>`;
 }
 
 /* ---------- Interface ---------- */
@@ -813,6 +842,7 @@ function updateButtons(){
   $('demoBtn').disabled = running;
 }
 function renderSettings(){
+  $('octSet').classList.toggle('off', isChain()); $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
   $('lblTempo').textContent = S.mode === 'free' ? 'Tempo cible' : 'Tempo de départ';
   document.querySelectorAll('.seg').forEach(seg => {
@@ -897,7 +927,7 @@ window.addEventListener('resize', resize);
 function rrect(c, x, y, w, h, r){ c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
 function drawReview(c){
-  const evs = R.evs, N = R.N, lastBeat = Math.max(...evs.map(e => e.beat));
+  const evs = R.evs, N = evs.spN || R.N, lastBeat = Math.max(...evs.map(e => e.beat));
   const left = 46, right = 22, ppb = (W - left - right) / Math.max(1, lastBeat);
   const rows = S.hand === 'B' ? {R:LH * 0.38, L:LH * 0.76} : {[S.hand]:LH * 0.56};
   const rad = Math.max(6, Math.min(18, ppb / N * 0.42));
@@ -909,10 +939,10 @@ function drawReview(c){
     if (S.hand === 'B'){ c.fillStyle = '#a3a8d1'; c.font = '600 12px Fredoka, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(h === 'R' ? 'MD' : 'MG', 14, rows[h]); }
   }
   c.textAlign = 'center'; c.textBaseline = 'bottom'; c.font = '500 11px Fredoka, sans-serif';
-  for (let b = 0; b <= Math.ceil(lastBeat); b++){
-    const x = left + b * ppb;
-    c.fillStyle = b % 4 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)'; c.fillRect(Math.round(x), 24, b % 4 === 0 ? 2 : 1, LH - 40);
-    c.fillStyle = 'rgba(163,168,209,0.8)'; c.fillText(String(b % 4 + 1), x, LH - 3);
+  for (const g of (evs.grid || [])){
+    const x = left + g.b * ppb, lv = g.first && evs.levels.length > 1;
+    c.fillStyle = lv ? 'rgba(255,159,67,0.55)' : g.acc ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)'; c.fillRect(Math.round(x), 24, g.acc ? 2 : 1, LH - 40);
+    c.fillStyle = 'rgba(163,168,209,0.8)'; c.fillText(lv ? `${g.lvl} oct.` : (ppb > 14 ? String(g.num) : ''), x, LH - 3);
   }
   c.textBaseline = 'middle';
   for (const e of evs){
@@ -921,9 +951,11 @@ function drawReview(c){
     if (e.state === 'perfect'){ fill = '#2ed573'; txt = '#06210f'; } else if (e.state === 'good'){ fill = '#c5e43c'; txt = '#1d2300'; } else if (e.state === 'miss'){ fill = '#ff4757'; }
     c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
     if (rad >= 11){ c.fillStyle = txt; c.font = `600 ${Math.round(rad * 0.68)}px Fredoka, sans-serif`; c.fillText(NAMES[e.pc], x, y + 1); }
-    const br = Math.min(8, Math.max(5, rad * 0.5));
-    c.beginPath(); c.arc(x, y - rad - br - 1, br, 0, Math.PI * 2); c.fillStyle = e.fing === 'ok' ? '#2ed573' : e.fing === 'bad' ? '#ff4757' : '#ffd166'; c.fill();
-    c.fillStyle = e.fing === 'bad' ? '#fff' : '#2a1d00'; c.font = `700 ${Math.round(br * 1.3)}px Fredoka, sans-serif`; c.fillText(String(e.finger), x, y - rad - br);
+    const br = Math.min(8, Math.max(3, rad * 0.5));
+    if (rad >= 9 || e.fing === 'ok' || e.fing === 'bad'){
+      c.beginPath(); c.arc(x, y - rad - br - 1, br, 0, Math.PI * 2); c.fillStyle = e.fing === 'ok' ? '#2ed573' : e.fing === 'bad' ? '#ff4757' : '#ffd166'; c.fill();
+      if (rad >= 9){ c.fillStyle = e.fing === 'bad' ? '#fff' : '#2a1d00'; c.font = `700 ${Math.round(br * 1.3)}px Fredoka, sans-serif`; c.fillText(String(e.finger), x, y - rad - br); }
+    }
     if (e.state === 'perfect' || e.state === 'good'){
       const len = Math.max(-rad * 2, Math.min(rad * 2, e.dt / 4));
       c.fillStyle = e.state === 'perfect' ? '#2ed573' : '#c5e43c'; c.fillRect(Math.min(x, x + len), y + rad + 5, Math.max(2, Math.abs(len)), 3);
@@ -934,7 +966,7 @@ function drawReview(c){
 function drawLane(now){
   const c = lx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, LH);
   if (R && R.review){ drawReview(c); return; }
-  const evs = R ? R.evs : previewEvs, N = R ? R.N : S.oct;
+  const evs = R ? R.evs : previewEvs, N = evs.spN || (R ? R.N : S.oct);
   const beatNow = R ? (R.free ? R.viewBeat : (R.done ? R.endBeat : (now - R.t0) / (R.spb * 1000))) : -1.3;
   const hitX = Math.round(Math.max(90, W * 0.16)), ppb = Math.max(100, 64 * N);
   const rows = S.hand === 'B' ? {R:LH * 0.34, L:LH * 0.76} : {[S.hand]:LH * 0.6};
@@ -948,13 +980,13 @@ function drawLane(now){
   }
   // temps
   c.textAlign = 'center'; c.textBaseline = 'top';
-  for (let b = 0; b <= Math.ceil(lastBeat); b++){
-    const x = hitX + (b - beatNow) * ppb;
+  for (const g of (evs.grid || [])){
+    const x = hitX + (g.b - beatNow) * ppb;
     if (x < -10 || x > W + 10) continue;
-    c.fillStyle = b % 4 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)';
-    c.fillRect(Math.round(x) - (b % 4 === 0 ? 1 : 0.5), 4, b % 4 === 0 ? 2 : 1, LH - 8);
+    c.fillStyle = g.first && evs.levels.length > 1 ? 'rgba(255,159,67,0.55)' : g.acc ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)';
+    c.fillRect(Math.round(x) - (g.acc ? 1 : 0.5), 4, g.acc ? 2 : 1, LH - 8);
     c.fillStyle = 'rgba(163,168,209,0.8)'; c.font = '500 11px Fredoka, sans-serif';
-    c.fillText(String(b % 4 + 1), x, 5);
+    c.fillText(g.first && evs.levels.length > 1 ? `${g.lvl} oct. · 1` : String(g.num), x, 5);
   }
   // ligne de frappe
   c.save(); c.shadowColor = '#ff9f43'; c.shadowBlur = 16; c.fillStyle = '#ff9f43'; c.fillRect(hitX - 2, 0, 4, LH); c.restore();
@@ -1087,7 +1119,7 @@ function tick(){
       for (const e of R.evs) if (e.state === 'pending' && now >= R.t0 + e.beat * R.spb * 1000) e.state = 'demo';
     } else {
       for (const e of R.evs){
-        if (e.state === 'pending' && now > R.t0 + e.beat * R.spb * 1000 + R.goodW){
+        if (e.state === 'pending' && now > R.t0 + e.beat * R.spb * 1000 + e.gw){
           e.state = 'miss'; R.errors++; G.combo = 0; popup('Raté', '#ff4757', e.hand);
         }
       }
