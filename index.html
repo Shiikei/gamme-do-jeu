@@ -77,6 +77,12 @@ canvas{display:block}
 .tempo svg{display:block;width:100%;height:80px;margin-top:8px;background:rgba(0,0,0,.18);border-radius:10px}
 .tempo .legend{font-size:12px;color:var(--muted);margin-top:4px}
 .records b{color:var(--yellow);font-weight:600}
+.playArea.side{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:start}
+.playArea.side .cam{margin-top:0}
+.leftCol{min-width:0}
+.wrap.wideMode{max-width:1720px}
+.camHelp summary{cursor:pointer}
+#camDebug{min-height:20px;margin-top:8px}
 .cam{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
 .camHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .cam h2{margin:0;font-size:20px}
@@ -140,6 +146,8 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
     <div class="stat"><small id="lblRound">Tour</small><b id="roundN">0</b></div>
   </section>
 
+  <div class="playArea" id="playArea">
+  <div class="leftCol">
   <div class="stage" id="stage">
     <canvas id="lane"></canvas>
     <canvas id="kb"></canvas>
@@ -157,6 +165,8 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
   <div class="feedback" id="feedback">Branche ton piano, clique sur <b>Connecter le MIDI</b>, puis <b>▶ Jouer</b>. Les notes arrivent sur la ligne orange au moment où tu dois les jouer.</div>
   <div class="records" id="records"></div>
 
+
+  </div>
   <section class="cam" id="camSec">
     <div class="camHead">
       <h2>📷 Caméra — doigté <span class="beta">v2 bêta</span></h2>
@@ -166,12 +176,13 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
         <button id="calBtn" disabled>📐 Calibrer</button>
         <button id="calClear" disabled>Effacer le calibrage</button>
         <label class="chk"><input type="checkbox" id="swapHands"> Inverser MD / MG</label>
+        <label class="chk"><input type="checkbox" id="sideBy"> À côté du jeu</label>
       </div>
     </div>
     <div id="camStatus" class="camStatus">Caméra éteinte.</div>
     <div class="camWrap hidden" id="camWrap"><video id="camVideo" playsinline muted></video><canvas id="camCanvas"></canvas><div id="camPrompt" class="camPrompt hidden"></div></div>
-    <div class="camHelp">
-      <b>Mise en place</b> (à faire une fois) :
+    <div id="camDebug" class="camStatus"></div>
+    <details class="camHelp" id="camHelp"><summary><b>Mise en place</b> (à faire une fois)</summary>
       <ol>
         <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre <b>Do3 → Do5</b> sur toute la largeur.</li>
         <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : clique au <b>milieu du bord avant</b> du Do3 (do central), puis du Do4, puis du Do5. Échap pour annuler.</li>
@@ -179,8 +190,9 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
         <li>Pendant une partie (main droite, Do3 → Do5), le jeu regarde quel doigt est sur chaque touche jouée : pastille <b style="color:#2ed573">verte</b> = bon doigt (+30 pts), <b style="color:#ff4757">rouge</b> = mauvais doigt. Le résumé du doigté s'affiche en fin de gamme.</li>
       </ol>
       La première fois, le modèle de suivi des mains se télécharge (Internet nécessaire). La caméra ne marche pas dans la fenêtre d'aperçu de Claude : ouvre ce fichier directement dans Chrome ou Edge.
-    </div>
+    </details>
   </section>
+  </div>
 
   <details class="rules"><summary>Règles &amp; astuces</summary>
     <ul>
@@ -352,7 +364,7 @@ function startGame(){
   silence(); hideOverlay();
   Object.assign(G, {phase:'play', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:getRec().best});
   lockSettings(true); updateButtons();
-  setFeedback('C\'est parti ! Écoute les 4 temps de décompte, puis joue.');
+  setFeedback('C\'est parti ! Écoute les 4 temps de décompte, puis joue.' + camLine());
   startRound(false);
 }
 function startDemo(){
@@ -463,7 +475,7 @@ function startFree(rearm){
   R = {free:true, evs, N:S.oct, seq, ptr, started:false, done:false, wrong:0, lastT:0, viewBeat:-0.4, result:null};
   G.phase = 'free'; G.freeTry++;
   lockSettings(true); updateButtons();
-  if (!rearm) setFeedback('⏱️ <b>Mode libre</b> : joue la gamme à ta vitesse. Le chrono démarre à ton premier <b>Do</b>.');
+  if (!rearm) setFeedback('⏱️ <b>Mode libre</b> : joue la gamme à ta vitesse. Le chrono démarre à ton premier <b>Do</b>.' + camLine());
 }
 function freeNote(midi, ts){
   const pc = midi % 12;
@@ -577,12 +589,20 @@ function camCheck(e, midi){
     cam.mark(hand, f, e.fing === 'ok');
     if (e.fing === 'ok'){ if (inGame) G.score += 30; popup('✋ ✓', '#2ed573', e.hand, 1); }
     else popup(`✋ ${e.finger} attendu, joué ${f}`, '#ff8fa0', e.hand, 1);
-  });
+  }, e.finger);
+}
+function camLine(){
+  const cam = window.GDJcam;
+  if (!cam) return '';
+  return cam.ready() ? '<br>✋ <b>Doigté vérifié par la caméra.</b>' : `<br>📷 <b>Doigté non vérifié</b> : ${cam.why()}.`;
 }
 function fingerSummary(evs, inGame){
   const seen = evs.filter(e => e.fing === 'ok' || e.fing === 'bad');
   const unseen = evs.filter(e => e.fing === 'unseen').length;
-  if (!seen.length && !unseen) return '';
+  if (!seen.length && !unseen){
+    const cam = window.GDJcam;
+    return cam && !cam.ready() ? `<div class="tempo">📷 <b>Doigté non vérifié</b> : ${cam.why()}.</div>` : '';
+  }
   const ok = seen.filter(e => e.fing === 'ok').length, bad = seen.filter(e => e.fing === 'bad');
   let h = `<div class="tempo">✋ Doigté : <b>${ok}/${seen.length}</b> juste${ok > 1 ? 's' : ''}` + (unseen ? ` · ${unseen} note${unseen > 1 ? 's' : ''} non vue${unseen > 1 ? 's' : ''} par la caméra` : '');
   if (!bad.length && ok === evs.length){
@@ -954,6 +974,17 @@ let fps = 0, fpsN = 0, fpsT = performance.now();
 const watches = [], marks = new Map();
 const WATCH_MS = 350;            // durée d'observation après chaque note (latence de la caméra Wi-Fi)
 $('swapHands').checked = !!store.get('gdj.swapHands', false);
+$('sideBy').checked = store.get('gdj.sideBy', true) !== false;
+if (cal) $('camHelp').open = false; else $('camHelp').open = true;
+function layout(){
+  const side = !!stream && $('sideBy').checked && window.innerWidth >= 1000;
+  $('playArea').classList.toggle('side', side);
+  document.querySelector('.wrap').classList.toggle('wideMode', side);
+  window.dispatchEvent(new Event('resize'));
+}
+$('sideBy').addEventListener('change', e => { store.set('gdj.sideBy', e.target.checked); layout(); });
+let lastW = window.innerWidth;
+window.addEventListener('resize', () => { if (window.innerWidth !== lastW){ lastW = window.innerWidth; layout(); } });
 
 function status(html){ $('camStatus').innerHTML = html; }
 function prompt(txt){ const p = $('camPrompt'); if (txt){ p.textContent = txt; p.classList.remove('hidden'); } else p.classList.add('hidden'); }
@@ -976,6 +1007,7 @@ async function startCam(deviceId){
   if (id){ store.set('gdj.camId', id); $('camSel').value = id; }
   $('camWrap').classList.remove('hidden');
   $('calBtn').disabled = false; $('calClear').disabled = !cal;
+  layout();
 }
 async function activate(){
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ status('❌ Ce navigateur ne donne pas accès à la caméra. Utilise Chrome ou Edge.'); return; }
@@ -1006,7 +1038,8 @@ function deactivate(){
   stream = null; hands = []; cancelCal();
   $('camWrap').classList.add('hidden'); $('camBtn').textContent = 'Activer la caméra';
   $('calBtn').disabled = true; $('calClear').disabled = true;
-  status('Caméra éteinte.');
+  status('Caméra éteinte.'); $('camDebug').textContent = '';
+  layout();
 }
 
 /* ---------- Modèle de suivi des mains (MediaPipe) ---------- */
@@ -1138,6 +1171,12 @@ function expireWatches(){
     const w = watches[i]; if (now - w.t < WATCH_MS) continue;
     watches.splice(i, 1);
     let best = null, bn = 0; for (const k in w.votes) if (w.votes[k] > bn){ bn = w.votes[k]; best = k; }
+    const iw = [...Array(NW + 1).keys()].find(i => whiteMidi(i) === w.midi);
+    const nm = iw === undefined ? `note ${w.midi} (hors calibrage Do3–Do5)` : whiteName(iw).replace(/\d$/, '') + (iw % 7 === 0 ? '' : '');
+    const votes = Object.entries(w.votes).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k[0] === 'R' ? 'MD' : 'MG'}${k[1]}×${n}`).join(', ') || 'aucun doigt sur la touche';
+    const exp = w.expected ? ` · attendu <b>${w.expected}</b>` : '';
+    const verdict = !best ? ' → <b>non vue</b>' : (w.expected ? (+best[1] === w.expected ? ' → <b style="color:#2ed573">✓</b>' : ' → <b style="color:#ff4757">✗</b>') : '');
+    $('camDebug').innerHTML = `🔎 Dernière note : <b>${nm}</b>${exp} · vu : <b>${best ? best[1] : '—'}</b> (votes : ${votes})${verdict}`;
     try{ best ? w.cb(+best[1], best[0]) : w.cb(null, null); }catch(e){ console.error(e); }
   }
 }
@@ -1164,8 +1203,12 @@ $('swapHands').addEventListener('change', e => store.set('gdj.swapHands', e.targ
 function fingerOnKey(midi, hand){ return window.GDJcam.fingerOnKey(midi, hand); }
 window.GDJcam = {
   ready: () => !!(stream && landmarker && cal),
+  why: () => !stream ? 'la caméra est éteinte (clique sur « Activer la caméra », à refaire à chaque ouverture de la page)'
+    : modelState === 'loading' ? 'le suivi des mains est encore en train de se charger'
+    : !landmarker ? 'le suivi des mains n\'a pas pu se charger (connexion Internet ?)'
+    : !cal ? 'le calibrage n\'est pas fait (bouton 📐 Calibrer)' : '',
   hands: () => hands,
-  watch(midi, hand, cb){ const w = {midi, hand, cb, t: performance.now(), votes:{}}; const r = this.fingerOnKey(midi, hand); if (r) w.votes[r.hand + r.finger] = 1; watches.push(w); },
+  watch(midi, hand, cb, expected){ const w = {midi, hand, cb, expected, t: performance.now(), votes:{}}; const r = this.fingerOnKey(midi, hand); if (r) w.votes[r.hand + r.finger] = 1; watches.push(w); },
   mark(hand, finger, ok){ marks.set(hand + finger, {ok, t: performance.now()}); },
   fingerOnKey(midi, hand){
     const g = geom(); if (!g) return null;
