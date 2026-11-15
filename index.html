@@ -77,6 +77,23 @@ canvas{display:block}
 .tempo svg{display:block;width:100%;height:80px;margin-top:8px;background:rgba(0,0,0,.18);border-radius:10px}
 .tempo .legend{font-size:12px;color:var(--muted);margin-top:4px}
 .records b{color:var(--yellow);font-weight:600}
+.cam{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.camHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.cam h2{margin:0;font-size:20px}
+.beta{font-size:12px;background:var(--violet);color:#0f1130;border-radius:999px;padding:2px 8px;vertical-align:middle;margin-left:6px}
+.camCtl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.camCtl select{font:inherit;font-size:14px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px}
+.chk{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer}
+.chk input{accent-color:var(--violet)}
+button:disabled{opacity:.45;cursor:default}
+.camStatus{margin:10px 0 8px;font-size:14px;color:var(--muted)}
+.camStatus b{color:var(--text)}
+.camWrap{position:relative;border-radius:12px;overflow:hidden;background:#000}
+.camWrap video{display:none}
+.camWrap canvas{display:block;width:100%;height:auto;cursor:crosshair}
+.camPrompt{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(255,159,67,.95);color:#2a1600;font-weight:600;padding:8px 14px;border-radius:12px;font-size:15px;text-align:center;max-width:90%}
+.camHelp{margin-top:10px;font-size:14px;color:#d6d9f5;line-height:1.55}
+.camHelp ol{margin:6px 0 0;padding-left:20px}
 details.rules{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 16px}
 details.rules summary{cursor:pointer;font-weight:600}
 details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9f5}
@@ -139,6 +156,30 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
 
   <div class="feedback" id="feedback">Branche ton piano, clique sur <b>Connecter le MIDI</b>, puis <b>▶ Jouer</b>. Les notes arrivent sur la ligne orange au moment où tu dois les jouer.</div>
   <div class="records" id="records"></div>
+
+  <section class="cam" id="camSec">
+    <div class="camHead">
+      <h2>📷 Caméra — doigté <span class="beta">v2 bêta</span></h2>
+      <div class="camCtl">
+        <button id="camBtn">Activer la caméra</button>
+        <select id="camSel" class="hidden" aria-label="choix de la webcam"></select>
+        <button id="calBtn" disabled>📐 Calibrer</button>
+        <button id="calClear" disabled>Effacer le calibrage</button>
+        <label class="chk"><input type="checkbox" id="swapHands"> Inverser MD / MG</label>
+      </div>
+    </div>
+    <div id="camStatus" class="camStatus">Caméra éteinte.</div>
+    <div class="camWrap hidden" id="camWrap"><video id="camVideo" playsinline muted></video><canvas id="camCanvas"></canvas><div id="camPrompt" class="camPrompt hidden"></div></div>
+    <div class="camHelp">
+      <b>Mise en place</b> (à faire une fois) :
+      <ol>
+        <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre <b>Do3 → Do5</b> sur toute la largeur.</li>
+        <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : clique au <b>milieu du bord avant</b> du Do3 (do central), puis du Do4, puis du Do5. Échap pour annuler.</li>
+        <li>Pose la main : chaque bout de doigt affiche son numéro et la touche sous lui (ex. <b>3 · Mi</b>). Si les touches sont fausses, recalibre. Si MD / MG sont inversées, coche « Inverser MD / MG ».</li>
+      </ol>
+      La première fois, le modèle de suivi des mains se télécharge (Internet nécessaire). La caméra ne marche pas dans la fenêtre d'aperçu de Claude : ouvre ce fichier directement dans Chrome ou Edge.
+    </div>
+  </section>
 
   <details class="rules"><summary>Règles &amp; astuces</summary>
     <ul>
@@ -844,6 +885,242 @@ try{
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {});
 requestAnimationFrame(tick);
 })();
+</script>
+<script type="module">
+/* ===================== v2 — Caméra & doigté (étapes 1–2 : caméra, suivi des mains, calibrage) ===================== */
+const $ = id => document.getElementById(id);
+const MP_VER = '1.2.3';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const TIP = {1:4, 2:8, 3:12, 4:16, 5:20};                       // bout des doigts (index MediaPipe)
+const FCOL = {1:'#ff9f43', 2:'#ffd166', 3:'#2ed573', 4:'#54a0ff', 5:'#c18cff'};
+const NAMES = ['Do','Ré','Mi','Fa','Sol','La','Si'];
+const CAL_NOTES = ['Do3', 'Do4', 'Do5'];
+const NW = 14;                                                  // touches blanches de Do3 (0) à Do5 (14)
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+
+const video = $('camVideo'), cv = $('camCanvas'), cx = cv.getContext('2d');
+let stream = null, landmarker = null, HL = null, modelState = 'none', lastVT = -1;
+let hands = [];                                                  // [{hand:'R'|'L', pts:[{x,y}] en pixels}]
+let cal = store.get('gdj.cal', null);                             // {p:[[x,y]×3] normalisés}
+let calPts = null;                                                // calibrage en cours
+let fps = 0, fpsN = 0, fpsT = performance.now();
+$('swapHands').checked = !!store.get('gdj.swapHands', false);
+
+function status(html){ $('camStatus').innerHTML = html; }
+function prompt(txt){ const p = $('camPrompt'); if (txt){ p.textContent = txt; p.classList.remove('hidden'); } else p.classList.add('hidden'); }
+
+/* ---------- Caméra ---------- */
+async function listCams(){
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const sel = $('camSel'); sel.innerHTML = '';
+  devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `Caméra ${i + 1}`; sel.appendChild(o); });
+  sel.classList.toggle('hidden', devs.length === 0);
+  return devs;
+}
+async function startCam(deviceId){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const c = {width:{ideal:1280}, height:{ideal:720}};
+  if (deviceId) c.deviceId = {exact: deviceId};
+  stream = await navigator.mediaDevices.getUserMedia({video: c, audio: false});
+  video.srcObject = stream; await video.play();
+  const id = stream.getVideoTracks()[0].getSettings().deviceId;
+  if (id){ store.set('gdj.camId', id); $('camSel').value = id; }
+  $('camWrap').classList.remove('hidden');
+  $('calBtn').disabled = false; $('calClear').disabled = !cal;
+}
+async function activate(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ status('❌ Ce navigateur ne donne pas accès à la caméra. Utilise Chrome ou Edge.'); return; }
+  status('Ouverture de la caméra…');
+  try{
+    let id = store.get('gdj.camId', null);
+    try{ await startCam(id); }catch(e){ if (id) await startCam(null); else throw e; }
+    const devs = await listCams();
+    // Première fois : on préfère automatiquement une webcam « Iriun »
+    if (!store.get('gdj.camChosen', false)){
+      const iriun = devs.find(d => /iriun/i.test(d.label));
+      if (iriun && iriun.deviceId !== stream.getVideoTracks()[0].getSettings().deviceId) await startCam(iriun.deviceId);
+      store.set('gdj.camChosen', true);
+    }
+    $('camSel').value = stream.getVideoTracks()[0].getSettings().deviceId || $('camSel').value;
+    $('camBtn').textContent = 'Couper la caméra';
+    loadModel();
+    renderStatus();
+  }catch(err){
+    const blocked = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+    status(blocked
+      ? '❌ Accès à la caméra refusé. Autorise la caméra pour ce fichier dans Chrome (icône à gauche de l\'adresse) et, sur Mac, dans Réglages système → Confidentialité → Caméra. Dans la fenêtre d\'aperçu de Claude, la caméra est toujours bloquée : ouvre le fichier directement.'
+      : `❌ Impossible d'ouvrir la caméra (${err && err.name || err}). Vérifie qu'Iriun tourne sur le téléphone et sur le Mac.`);
+  }
+}
+function deactivate(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; hands = []; cancelCal();
+  $('camWrap').classList.add('hidden'); $('camBtn').textContent = 'Activer la caméra';
+  $('calBtn').disabled = true; $('calClear').disabled = true;
+  status('Caméra éteinte.');
+}
+
+/* ---------- Modèle de suivi des mains (MediaPipe) ---------- */
+async function loadModel(){
+  if (modelState !== 'none') return;
+  modelState = 'loading'; renderStatus();
+  try{
+    const mp = await import(`${MP_URL}/vision_bundle.mjs`);
+    HL = mp.HandLandmarker;
+    const files = await mp.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
+    const opts = d => ({baseOptions:{modelAssetPath: MODEL, delegate: d}, runningMode:'VIDEO', numHands:2,
+      minHandDetectionConfidence:0.5, minHandPresenceConfidence:0.5, minTrackingConfidence:0.5});
+    try{ landmarker = await HL.createFromOptions(files, opts('GPU')); }
+    catch(e){ landmarker = await HL.createFromOptions(files, opts('CPU')); }
+    modelState = 'ok';
+  }catch(err){
+    console.error(err); modelState = 'err';
+  }
+  renderStatus();
+}
+
+/* ---------- Calibrage : 3 points sur le bord avant (Do3, Do4, Do5) ---------- */
+// Correspondance « index de touche blanche s (0…14) → point de l'image », avec correction de perspective
+function geom(){
+  if (!cal || !cv.width) return null;
+  const P = cal.p.map(([x, y]) => ({x: x * cv.width, y: y * cv.height}));
+  const d = {x: P[2].x - P[0].x, y: P[2].y - P[0].y}, L2 = d.x * d.x + d.y * d.y;
+  if (L2 < 100) return null;
+  const L = Math.sqrt(L2), n = {x: -d.y / L, y: d.x / L};
+  const tm = Math.min(0.9, Math.max(0.1, ((P[1].x - P[0].x) * d.x + (P[1].y - P[0].y) * d.y) / L2));
+  const om = (P[1].x - P[0].x) * n.x + (P[1].y - P[0].y) * n.y;
+  return {P, d, L2, n, k: 1 / tm - 1, om};
+}
+function keyPoint(g, s){
+  const u = s / NW, t = u / (u + g.k * (1 - u)), o = g.om * 4 * u * (1 - u);
+  return {x: g.P[0].x + g.d.x * t + g.n.x * o, y: g.P[0].y + g.d.y * t + g.n.y * o};
+}
+function keyIndexOf(g, pt){
+  const t = ((pt.x - g.P[0].x) * g.d.x + (pt.y - g.P[0].y) * g.d.y) / g.L2;
+  const u = t * g.k / (1 - t + t * g.k);
+  return u * NW;                                                  // position continue en touches blanches
+}
+function whiteName(i){ const o = Math.floor(i / 7); return NAMES[((i % 7) + 7) % 7] + (i % 7 === 0 ? (3 + o) : ''); }
+function whiteMidi(i){ return 60 + 12 * Math.floor(i / 7) + [0,2,4,5,7,9,11][((i % 7) + 7) % 7]; }
+
+function startCal(){ calPts = []; prompt(`Clique au milieu du bord avant du ${CAL_NOTES[0]} (do central)`); }
+function cancelCal(){ calPts = null; prompt(''); }
+cv.addEventListener('click', e => {
+  if (!calPts) return;
+  const r = cv.getBoundingClientRect();
+  calPts.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+  if (calPts.length < 3){ prompt(`Bien ! Maintenant le bord avant du ${CAL_NOTES[calPts.length]}`); return; }
+  cal = {p: calPts}; store.set('gdj.cal', cal); calPts = null; prompt('');
+  $('calClear').disabled = false; renderStatus();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && calPts) cancelCal(); });
+
+/* ---------- Boucle : détection + dessin ---------- */
+function detect(){
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  let res;
+  try{ res = landmarker.detectForVideo(video, performance.now()); }catch(e){ return; }
+  const swap = $('swapHands').checked;
+  hands = (res.landmarks || []).map((lm, i) => {
+    const lab = res.handedness && res.handedness[i] && res.handedness[i][0] ? res.handedness[i][0].categoryName : 'Right';
+    let hand = lab === 'Left' ? 'L' : 'R'; if (swap) hand = hand === 'L' ? 'R' : 'L';
+    return {hand, pts: lm.map(p => ({x: p.x * cv.width, y: p.y * cv.height}))};
+  });
+  fpsN++;
+  const now = performance.now(); if (now - fpsT > 1000){ fps = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; renderStatus(); }
+}
+function draw(){
+  if (!stream || video.readyState < 2) return;
+  if (cv.width !== video.videoWidth || cv.height !== video.videoHeight){ cv.width = video.videoWidth; cv.height = video.videoHeight; }
+  const W = cv.width, H = cv.height, sc = W / 900;               // échelle des traits/textes
+  cx.drawImage(video, 0, 0, W, H);
+  // calibrage
+  const g = geom();
+  if (g){
+    cx.lineWidth = 2 * sc; cx.strokeStyle = 'rgba(255,159,67,0.9)'; cx.beginPath();
+    for (let s = -0.5; s <= NW + 0.5001; s += 0.25){ const p = keyPoint(g, s); s === -0.5 ? cx.moveTo(p.x, p.y) : cx.lineTo(p.x, p.y); }
+    cx.stroke();
+    cx.font = `600 ${Math.round(12 * sc)}px Fredoka, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    for (let s = 0; s <= NW; s++){
+      const b = keyPoint(g, s - 0.5); cx.fillStyle = 'rgba(255,159,67,0.9)'; cx.fillRect(b.x - 1 * sc, b.y - 7 * sc, 2 * sc, 14 * sc);
+      const p = keyPoint(g, s), lbl = whiteName(s);
+      cx.fillStyle = 'rgba(15,17,48,0.75)'; const w = cx.measureText(lbl).width + 8 * sc;
+      cx.fillRect(p.x - w / 2, p.y + 9 * sc, w, 16 * sc);
+      cx.fillStyle = s % 7 === 0 ? '#ff9f43' : '#eef0ff'; cx.fillText(lbl, p.x, p.y + 17 * sc);
+    }
+  }
+  // points de calibrage en cours
+  if (calPts){
+    calPts.forEach(([x, y], i) => { cx.fillStyle = '#ff9f43'; cx.beginPath(); cx.arc(x * W, y * H, 7 * sc, 0, Math.PI * 2); cx.fill();
+      cx.fillStyle = '#fff'; cx.font = `700 ${Math.round(13 * sc)}px Fredoka, sans-serif`; cx.fillText(CAL_NOTES[i], x * W, y * H - 16 * sc); });
+  }
+  // mains
+  const conns = HL ? HL.HAND_CONNECTIONS : [];
+  for (const h of hands){
+    cx.strokeStyle = h.hand === 'R' ? 'rgba(127,140,255,0.9)' : 'rgba(46,213,115,0.9)'; cx.lineWidth = 2.5 * sc;
+    for (const c of conns){ const a = h.pts[c.start], b = h.pts[c.end]; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); }
+    const w = h.pts[0];
+    cx.fillStyle = 'rgba(15,17,48,0.8)'; cx.font = `700 ${Math.round(14 * sc)}px Fredoka, sans-serif`;
+    cx.fillRect(w.x - 18 * sc, w.y + 8 * sc, 36 * sc, 20 * sc); cx.fillStyle = '#fff'; cx.fillText(h.hand === 'R' ? 'MD' : 'MG', w.x, w.y + 18 * sc);
+    for (const f of [1,2,3,4,5]){
+      const p = h.pts[TIP[f]];
+      cx.fillStyle = FCOL[f]; cx.beginPath(); cx.arc(p.x, p.y, 8 * sc, 0, Math.PI * 2); cx.fill();
+      cx.fillStyle = '#111'; cx.font = `700 ${Math.round(11 * sc)}px Fredoka, sans-serif`; cx.fillText(String(f), p.x, p.y + 0.5);
+      if (g){
+        const s = keyIndexOf(g, p), i = Math.round(s);
+        if (i >= 0 && i <= NW){
+          const lbl = `${f} · ${whiteName(i).replace(/\d/, '')}`;
+          cx.font = `600 ${Math.round(12 * sc)}px Fredoka, sans-serif`; const tw = cx.measureText(lbl).width + 8 * sc;
+          cx.fillStyle = 'rgba(15,17,48,0.8)'; cx.fillRect(p.x - tw / 2, p.y - 28 * sc, tw, 16 * sc);
+          cx.fillStyle = FCOL[f]; cx.fillText(lbl, p.x, p.y - 20 * sc);
+        }
+      }
+    }
+  }
+}
+function loop(){ detect(); draw(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+
+function renderStatus(){
+  if (!stream) return;
+  const m = modelState === 'ok' ? '<b>prêt ✓</b>' : modelState === 'loading' ? 'chargement… (première fois : quelques secondes)' : modelState === 'err' ? '<b>échec du chargement</b> (vérifie la connexion Internet)' : '—';
+  const label = stream.getVideoTracks()[0] ? stream.getVideoTracks()[0].label : '';
+  const hs = hands.length ? hands.map(h => h.hand === 'R' ? 'MD' : 'MG').join(' + ') : 'aucune';
+  status(`Webcam : <b>${label || '?'}</b> · suivi des mains : ${m}` + (modelState === 'ok' ? ` · mains : <b>${hs}</b> · ${fps} img/s` : '') +
+    ` · calibrage : <b>${cal ? 'fait ✓' : 'à faire'}</b>`);
+}
+
+/* ---------- Boutons ---------- */
+$('camBtn').addEventListener('click', e => { e.currentTarget.blur(); stream ? deactivate() : activate(); });
+$('camSel').addEventListener('change', async e => { try{ await startCam(e.target.value); renderStatus(); }catch(err){ status(`❌ Impossible d'ouvrir cette webcam (${err.name}).`); } });
+$('calBtn').addEventListener('click', e => { e.currentTarget.blur(); startCal(); });
+$('calClear').addEventListener('click', e => { e.currentTarget.blur(); cal = null; store.del('gdj.cal'); e.currentTarget.disabled = true; renderStatus(); });
+$('swapHands').addEventListener('change', e => store.set('gdj.swapHands', e.target.checked));
+
+// Pont pour l'étape 3 (vérification du doigté pendant le jeu)
+window.GDJcam = {
+  ready: () => !!(stream && landmarker && cal),
+  hands: () => hands,
+  fingerOnKey(midi, hand){
+    const g = geom(); if (!g) return null;
+    let best = null, bd = Infinity;
+    for (const h of hands){
+      if (hand && h.hand !== hand) continue;
+      for (const f of [1,2,3,4,5]){
+        const s = keyIndexOf(g, h.pts[TIP[f]]), i = Math.round(s);
+        if (whiteMidi(i) !== midi) continue;
+        const d = Math.abs(s - i); if (d < bd){ bd = d; best = {finger: f, hand: h.hand, dist: d}; }
+      }
+    }
+    return best;
+  }
+};
 </script>
 </body>
 </html>
