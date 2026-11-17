@@ -36,6 +36,11 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .hidden{display:none!important}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px 16px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px;transition:opacity .2s}
 .settings.locked{opacity:.45;pointer-events:none}
+.settings.folded{display:none}
+.setHead{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:9px 14px;margin-bottom:8px;cursor:pointer;user-select:none}
+.setHead:hover{background:var(--card2)}
+.setSum{flex:1;font-size:14px;color:#d6d9f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setTog{font-size:14px;font-weight:600;color:var(--violet);white-space:nowrap}
 .set.off{opacity:.35;pointer-events:none}
 .set.wide{grid-column:span 2}
 @media (max-width:700px){.set.wide{grid-column:auto}}
@@ -111,6 +116,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
   </header>
   <div id="midiHelp" class="help hidden"></div>
 
+  <div class="setHead" id="setHead" role="button" tabindex="0" aria-controls="settings"><span class="setIco">⚙️</span><span id="setSummary" class="setSum"></span><span id="setToggle" class="setTog">▴ Replier</span></div>
   <section class="settings" id="settings">
     <div class="set"><label>Exercice</label>
       <div class="seg" data-key="pat"><button data-v="scale">Gamme</button><button data-v="arp">Arpège Do-Mi-Sol</button></div></div>
@@ -358,11 +364,13 @@ function silence(){
   if (R && R.gain){ try{ R.gain.disconnect(); }catch(e){} }
 }
 function stopAll(msg){
+  autoFold(false);
   silence(); R = null; G.phase = 'idle';
   lockSettings(false); updateButtons();
   if (msg) setFeedback(msg);
 }
 function startGame(){
+  autoFold(true);
   silence(); hideOverlay();
   Object.assign(G, {phase:'play', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:getRec().best});
   newSession();
@@ -371,6 +379,7 @@ function startGame(){
   startRound(false);
 }
 function startDemo(){
+  autoFold(true);
   silence(); hideOverlay();
   G.phase = 'demo'; lockSettings(true); updateButtons();
   setFeedback('🔊 Écoute et regarde : chaque note sonne quand elle touche la ligne orange.');
@@ -432,6 +441,7 @@ function tendency(avg, n){
   return avg < 0 ? `Tendance : un peu en avance (${a} ms).` : `Tendance : un peu en retard (${a} ms).`;
 }
 function gameOver(){
+  autoFold(false);
   silence(); G.phase = 'over'; lockSettings(false); updateButtons();
   const rec = getRec(), isRec = G.score > G.prevBest && G.score > 0;
   $('ovTitle').textContent = isRec ? '🏆 Nouveau record !' : 'Fin de partie';
@@ -648,6 +658,7 @@ function tempoChart(loc, target){
 
 /* ---------- Mode libre ---------- */
 function startFree(rearm){
+  if (!rearm) autoFold(true);
   silence(); hideOverlay();
   const evs = buildEvents(), seq = {}, ptr = {};
   for (const e of evs){ (seq[e.hand] = seq[e.hand] || []).push(e); ptr[e.hand] = 0; }
@@ -835,6 +846,25 @@ function setFeedback(html, c){
   $('feedback').innerHTML = html + chips;
 }
 function lockSettings(b){ $('settings').classList.toggle('locked', b); }
+/* Réglages repliables : repli automatique pendant une partie, retour à l'état choisi à l'arrêt */
+let setOpen = store.get('gdj.setOpen', true) !== false, autoFolded = false;
+function applyFold(){
+  const folded = !setOpen || autoFolded;
+  $('settings').classList.toggle('folded', folded);
+  $('setToggle').textContent = folded ? '▾ Modifier' : '▴ Replier';
+  $('setHead').setAttribute('aria-expanded', String(!folded));
+  resize();
+}
+function toggleFold(){
+  if (autoFolded){ autoFolded = false; setOpen = true; } else setOpen = !setOpen;
+  store.set('gdj.setOpen', setOpen); applyFold();
+}
+function autoFold(on){ autoFolded = on; applyFold(); }
+function settingsSummary(){
+  const mode = S.mode === 'free' ? 'Libre ⏱️' : S.mode === 'zen' ? 'Entraînement' : 'Jeu ❤️';
+  return `${PAT_TXT[S.pat][0].toUpperCase() + PAT_TXT[S.pat].slice(1)} · ${HAND_TXT[S.hand]} · ${octTxt()}` + (isChain() ? '' : ` · ${DIR_TXT[S.dir]}`) +
+    ` · ${S.bpm} bpm · ${mode}` + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
+}
 function updateButtons(){
   const running = G.phase === 'play' || G.phase === 'demo' || G.phase === 'free' || G.phase === 'paused';
   $('playBtn').innerHTML = G.phase === 'paused' ? '▶ Série suivante <kbd>Espace</kbd>' : running ? '■ Stop <kbd>Espace</kbd>' : '▶ Jouer <kbd>Espace</kbd>';
@@ -842,6 +872,7 @@ function updateButtons(){
   $('demoBtn').disabled = running;
 }
 function renderSettings(){
+  $('setSummary').textContent = settingsSummary();
   $('octSet').classList.toggle('off', isChain()); $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
   $('lblTempo').textContent = S.mode === 'free' ? 'Tempo cible' : 'Tempo de départ';
@@ -889,6 +920,8 @@ $('latIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.bl
 $('latReset').addEventListener('click', e => { e.currentTarget.blur(); setLat(0); });
 $('midiBtn').addEventListener('click', e => { e.currentTarget.blur(); audio(); connectMidi(); });
 $('playBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePlay(); });
+$('setHead').addEventListener('click', toggleFold);
+$('setHead').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); toggleFold(); } });
 $('stopBtn').addEventListener('click', e => { e.currentTarget.blur(); finishSession(); });
 $('demoBtn').addEventListener('click', e => { e.currentTarget.blur(); startDemo(); });
 $('againBtn').addEventListener('click', e => { e.currentTarget.blur(); if (S.mode === 'free') startFree(false); else startGame(); });
@@ -919,7 +952,8 @@ let W = 0, LH = 0, KH = 0, dpr = 1;
 function resize(){
   dpr = window.devicePixelRatio || 1;
   W = $('stage').clientWidth;
-  LH = S.hand === 'B' ? 240 : 160; KH = 118;
+  const big = $('settings').classList.contains('folded');
+  LH = big ? (S.hand === 'B' ? 340 : 240) : (S.hand === 'B' ? 240 : 160); KH = big ? 160 : 118;
   for (const [c, h] of [[lane, LH], [kb, KH]]){ c.width = Math.round(W * dpr); c.height = Math.round(h * dpr); c.style.width = W + 'px'; c.style.height = h + 'px'; }
 }
 window.addEventListener('resize', resize);
@@ -968,9 +1002,9 @@ function drawLane(now){
   if (R && R.review){ drawReview(c); return; }
   const evs = R ? R.evs : previewEvs, N = evs.spN || (R ? R.N : S.oct);
   const beatNow = R ? (R.free ? R.viewBeat : (R.done ? R.endBeat : (now - R.t0) / (R.spb * 1000))) : -1.3;
-  const hitX = Math.round(Math.max(90, W * 0.16)), ppb = Math.max(100, 64 * N);
+  const hitX = Math.round(Math.max(90, W * 0.16)), ppb = Math.max(100, 64 * N) * (LH / (S.hand === 'B' ? 240 : 160));
   const rows = S.hand === 'B' ? {R:LH * 0.34, L:LH * 0.76} : {[S.hand]:LH * 0.6};
-  const rad = N >= 3 ? 18 : 21;
+  const kz = LH / (S.hand === 'B' ? 240 : 160), rad = (N >= 3 ? 18 : 21) * kz;
   const lastBeat = evs.length ? Math.max(...evs.map(e => e.beat)) : 0;
 
   // couloirs
@@ -1004,11 +1038,12 @@ function drawLane(now){
     c.globalAlpha = x < hitX - 30 && e.state !== 'miss' ? 0.55 : alpha;
     c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
     c.lineWidth = 2.5; c.strokeStyle = stroke; c.stroke();
-    c.fillStyle = txt; c.textAlign = 'center'; c.font = `600 ${rad >= 21 ? 14 : 12}px Fredoka, sans-serif`;
+    c.fillStyle = txt; c.textAlign = 'center'; c.font = `600 ${Math.round(rad * 0.66)}px Fredoka, sans-serif`;
     c.fillText(NAMES[e.pc], x, y + 1);
     // doigté
-    c.beginPath(); c.arc(x, y - rad - 9, 9, 0, Math.PI * 2); c.fillStyle = '#ffd166'; c.fill();
-    c.fillStyle = '#2a1d00'; c.font = '700 11px Fredoka, sans-serif'; c.fillText(String(e.finger), x, y - rad - 8);
+    const bR = 9 * kz;
+    c.beginPath(); c.arc(x, y - rad - bR, bR, 0, Math.PI * 2); c.fillStyle = '#ffd166'; c.fill();
+    c.fillStyle = '#2a1d00'; c.font = `700 ${Math.round(11 * kz)}px Fredoka, sans-serif`; c.fillText(String(e.finger), x, y - rad - bR + 1);
     c.globalAlpha = 1;
   }
   // messages
@@ -1131,7 +1166,7 @@ function tick(){
 }
 
 /* ---------- Démarrage ---------- */
-renderSettings(); previewEvs = buildEvents(); resize(); renderRecords(); updateButtons(); renderHistory();
+renderSettings(); previewEvs = buildEvents(); applyFold(); renderRecords(); updateButtons(); renderHistory();
 try{
   if (navigator.permissions && navigator.requestMIDIAccess){
     navigator.permissions.query({name:'midi'}).then(p => { if (p.state === 'granted') connectMidi(); }).catch(() => {});
