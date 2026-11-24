@@ -226,7 +226,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="camCtl">
         <button id="camBtn">Activer la caméra</button>
         <select id="camSel" class="hidden" aria-label="choix de la webcam"></select>
-        <select id="zoneSel" aria-label="zone du clavier à calibrer"><option value="2-4">Zone Do2 → Do4</option><option value="3-5">Zone Do3 → Do5</option><option value="2-5">Zone Do2 → Do5</option><option value="1-5">Zone Do1 → Do5</option><option value="3-7">Zone Do3 → Do7 (MD, 4 oct.)</option><option value="2-7">Zone Do2 → Do7 (tout l'enchaînement)</option></select>
+        <select id="zoneSel" aria-label="zone du clavier à calibrer"><option value="2-4">Zone Do3 → Do5</option><option value="3-5">Zone Do4 → Do6</option><option value="2-5">Zone Do3 → Do6</option><option value="1-5">Zone Do2 → Do6</option><option value="3-7">Zone Do4 → Do8 (MD, 4 oct.)</option><option value="2-7">Zone Do3 → Do8 (tout l'enchaînement)</option></select>
         <button id="calBtn" disabled>📐 Calibrer</button>
         <button id="calClear" disabled>Effacer le calibrage</button>
         <label class="chk"><input type="checkbox" id="swapHands"> Inverser MD / MG</label>
@@ -238,8 +238,8 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
     <div id="camDebug" class="camStatus"></div>
     <details class="camHelp" id="camHelp"><summary><b>Mise en place</b> (à faire une fois)</summary>
       <ol>
-        <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre la zone choisie (par défaut <b>Do2 → Do5</b>, pour les deux mains) sur toute la largeur.</li>
-        <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : choisis la zone, puis clique au <b>milieu du bord avant</b> de <b>chaque Do</b> de la zone, de gauche à droite (Do3 = do central, le 4e Do en partant de la gauche sur 88 touches). Échap pour annuler.</li>
+        <li>Téléphone <b>derrière le clavier</b>, au-dessus du panneau, tourné vers toi et incliné vers le bas (45–60°). Cadre la zone choisie (par défaut <b>Do3 → Do6</b>, pour les deux mains) sur toute la largeur.</li>
+        <li><b>Activer la caméra</b>, choisis la webcam Iriun, puis <b>📐 Calibrer</b> : choisis la zone, puis clique au <b>milieu du bord avant</b> de <b>chaque Do</b> de la zone, de gauche à droite (Do4 = do central, le 4e Do en partant de la gauche sur 88 touches). Échap pour annuler.</li>
         <li>Pose la main : chaque bout de doigt affiche son numéro et la touche sous lui (ex. <b>3 · Mi</b>). Si les touches sont fausses, recalibre. Si MD / MG sont inversées, coche « Inverser MD / MG ».</li>
         <li>Pendant une partie, pour les notes jouées dans la zone calibrée, le jeu regarde quel doigt est sur chaque touche jouée : pastille <b style="color:#2ed573">verte</b> = bon doigt (+30 pts), <b style="color:#ff4757">rouge</b> = mauvais doigt. Le résumé du doigté s'affiche en fin de gamme.</li>
       </ol>
@@ -1386,7 +1386,7 @@ let hands = [];                                                  // [{hand:'R'|'
 let cal = store.get('gdj.cal', null);                             // {from, to, p:[[x,y] par Do]} normalisés
 function setZoneFromCal(){ ZONE = cal ? [cal.from || 3, cal.to || 5] : [2, 5]; NW = 7 * (ZONE[1] - ZONE[0]); }
 setZoneFromCal();
-function zoneTxt(z){ return `Do${z[0]} → Do${z[1]}`; }
+function zoneTxt(z){ return `Do${z[0] + 1} → Do${z[1] + 1}`; }   // affichage en notation internationale
 let calPts = null;                                                // calibrage en cours
 let fps = 0, fpsN = 0, fpsT = performance.now();
 const watches = [], marks = new Map();
@@ -1499,14 +1499,14 @@ function keyIndexOf(g, pt){
   }
   return best;                                                    // position continue en touches blanches
 }
-function whiteName(i){ const m = ((i % 7) + 7) % 7; return NAMES[m] + (m === 0 ? (ZONE[0] + Math.floor(i / 7)) : ''); }
+function whiteName(i){ const m = ((i % 7) + 7) % 7; return NAMES[m] + (m === 0 ? (ZONE[0] + 1 + Math.floor(i / 7)) : ''); }
 function whiteMidi(i){ return 12 * (ZONE[0] + 2) + 12 * Math.floor(i / 7) + [0,2,4,5,7,9,11][((i % 7) + 7) % 7]; }
 
 function startCal(){
   const z = $('zoneSel').value.split('-').map(Number);
-  calList = []; for (let o = z[0]; o <= z[1]; o++) calList.push('Do' + o);
+  calList = []; for (let o = z[0]; o <= z[1]; o++) calList.push('Do' + (o + 1));
   calPts = []; calPts.zone = z;
-  prompt(`Clique au milieu du bord avant du ${calList[0]} (le Do le plus à gauche de la zone · Do3 = do central)`);
+  prompt(`Clique au milieu du bord avant du ${calList[0]} (le Do le plus à gauche de la zone · Do4 = do central)`);
 }
 function cancelCal(){ calPts = null; prompt(''); }
 cv.addEventListener('click', e => {
@@ -1612,7 +1612,7 @@ function fingersSnapshot(){
   const g = geom(); if (!g || !hands.length) return 'aucune main vue';
   return hands.map(h => (h.hand === 'R' ? 'MD ' : 'MG ') + [1,2,3,4,5].map(f => {
     const i = Math.round(keyIndexOf(g, h.pts[TIP[f]]));
-    return `${f}·${i >= 0 && i <= NW ? NAMES[((i % 7) + 7) % 7] + (ZONE[0] + Math.floor(i / 7)) : 'hors zone'}`;
+    return `${f}·${i >= 0 && i <= NW ? NAMES[((i % 7) + 7) % 7] + (ZONE[0] + 1 + Math.floor(i / 7)) : 'hors zone'}`;
   }).join(' ')).join(' | ');
 }
 function expireWatches(){
@@ -1627,7 +1627,7 @@ function expireWatches(){
       if (ke && w.votes[ke] >= Math.max(2, 0.35 * w.frames)) best = ke;
     }
     const NN = ['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
-    const nm = NN[w.midi % 12] + (Math.floor(w.midi / 12) - 2);
+    const nm = NN[w.midi % 12] + (Math.floor(w.midi / 12) - 1);
     const votes = Object.entries(w.votes).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k[0] === 'R' ? 'MD' : 'MG'}${k[1]}×${n}`).join(', ') || 'aucun doigt sur la touche';
     const exp = w.expected ? ` · attendu <b>${w.expected}</b>` : '';
     const verdict = !best ? ' → <b>non vue</b>' : (w.expected ? (+best[1] === w.expected ? ' → <b style="color:#2ed573">✓</b>' : ' → <b style="color:#ff4757">✗</b>') : '');
