@@ -213,6 +213,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Mode Libre ⏱️</b> : pas de métronome. Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
       <li>Le jeu vérifie la <b>note</b>, l'<b>octave</b> et le <b>rythme</b>. Pour l'octave, ta <b>1re note</b> (pour chaque main) fixe l'octave de départ : tu peux commencer où tu veux, ensuite chaque note doit être dans la bonne octave. Réglage « Octave : ignorée » pour revenir à l'ancien comportement. Le doigté se vérifie avec la caméra (v2).</li>
       <li>Son de piano : <b>Acoustic Grand Piano</b> (General MIDI, banque FluidR3 GM de Frank Wen, licence CC BY 3.0, via midi-js-soundfonts). Active « Son de piano quand je joue » seulement si ton clavier ne produit pas de son lui-même.</li>
+      <li>Noms des octaves en <b>notation internationale</b> : le do du milieu du clavier (4e Do en partant de la gauche sur 88 touches) s'appelle <b>Do4</b>.</li>
       <li>Pas de clavier MIDI sous la main ? Teste avec les touches <b>Q S D F G H J K L M</b> du clavier d'ordinateur (AZERTY).</li>
     </ul>
   </details>
@@ -225,7 +226,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
 const $ = id => document.getElementById(id);
 const NAMES = ['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
 const STEPS = [0,2,4,5,7,9,11];
-const START = {R:60, L:48};       // Do3 (do central) pour la main droite, Do2 pour la gauche
+const START = {R:60, L:48};       // Do4 (do central, notation internationale) pour la main droite, Do3 pour la gauche
 let COUNT_IN = 4;                 // décompte : une mesure (au moins 3 temps)
 const BLACK = new Set([1,3,6,8,10]);
 const HAND_TXT = {R:'main droite', L:'main gauche', B:'deux mains'};
@@ -822,7 +823,7 @@ function onNote(midi, ts){
   flash(midi, 'bad');
 }
 function mult(){ return Math.min(4, 1 + Math.floor(G.combo / 8)); }
-function noteName(m){ return NAMES[m % 12] + (Math.floor(m / 12) - 2); }
+function noteName(m){ return NAMES[m % 12] + (Math.floor(m / 12) - 1); }   // notation internationale : do central (MIDI 60) = Do4
 function wrongReport(list){
   if (!list || !list.length) return '';
   const g = {}; for (const m of list){ const k = noteName(m); g[k] = (g[k] || 0) + 1; }
@@ -1178,7 +1179,7 @@ function drawKb(now){
     if (f && now - f.t < 280) fill = f.kind === 'ok' ? '#2ed573' : f.kind === 'bad' ? '#ff4757' : '#c9cbe0';
     rrect(c, x + 1, top, kw - 2, h, 6); c.fillStyle = fill; c.fill();
     c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    if (m % 12 === 0){ c.fillStyle = '#6b6f99'; c.font = `500 ${kw < 26 ? 9 : 11}px Fredoka, sans-serif`; c.fillText('Do' + (Math.floor(m / 12) - 2), x + kw / 2, top + h - 6); }
+    if (m % 12 === 0){ c.fillStyle = '#6b6f99'; c.font = `500 ${kw < 26 ? 9 : 11}px Fredoka, sans-serif`; c.fillText('Do' + (Math.floor(m / 12) - 1), x + kw / 2, top + h - 6); }
     if (target.has(m)){
       const cy = top + h - (m % 12 === 0 ? 30 : 18), r = Math.min(10, kw / 2 - 2);
       c.beginPath(); c.arc(x + kw / 2, cy, r, 0, Math.PI * 2); c.fillStyle = '#ffd166'; c.fill();
