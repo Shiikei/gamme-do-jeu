@@ -42,6 +42,13 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .setSum{flex:1;font-size:14px;color:#d6d9f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .setTog{font-size:14px;font-weight:600;color:var(--violet);white-space:nowrap}
 .set.off{opacity:.35;pointer-events:none}
+.metroGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 16px;background:rgba(0,0,0,.12);border-radius:12px;padding:10px}
+.metroGrid .sub{font-size:12px;color:var(--muted);margin-bottom:4px}
+.accents{display:flex;gap:8px;align-items:flex-end;height:64px}
+.accCol{position:relative;width:34px;height:64px;border-radius:8px;background:rgba(255,255,255,.07);cursor:pointer;border:none;padding:0;overflow:hidden}
+.accCol i{position:absolute;left:0;right:0;bottom:0;background:var(--violet);border-radius:8px}
+.accCol span{position:absolute;left:0;right:0;top:2px;font-size:11px;color:#eef0ff;text-align:center;font-style:normal}
+.accCol.mute span{color:var(--muted)}
 .set.wide{grid-column:span 2}
 @media (max-width:700px){.set.wide{grid-column:auto}}
 .set label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
@@ -133,8 +140,17 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="num"><button data-step="-1" aria-label="moins vite">−</button><input id="bpmIn" type="number" min="30" max="240" step="1" inputmode="numeric"><button data-step="1" aria-label="plus vite">+</button><span class="unit">bpm</span></div></div>
     <div class="set"><label>Palier après une gamme sans faute</label>
       <div class="seg" data-key="stepUp"><button data-v="0">Fixe</button><button data-v="1">+1</button><button data-v="2">+2</button><button data-v="4">+4</button><button data-v="8">+8</button></div></div>
-    <div class="set"><label>Métronome <small>(le décompte reste toujours)</small></label>
-      <div class="seg" data-key="metro"><button data-v="1">Activé</button><button data-v="0">Coupé · bonus ×1,5</button></div></div>
+    <div class="set wide metroSet"><label>🥁 Métronome <small>(le décompte reste toujours)</small></label>
+      <div class="metroGrid">
+        <div><div class="sub">Clics pendant la série</div>
+          <div class="seg" data-key="metro"><button data-v="1">Activé</button><button data-v="0">Coupé · bonus ×1,5</button></div></div>
+        <div><div class="sub">Temps par mesure (x/4)</div>
+          <div class="seg" data-key="beats"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div>
+        <div><div class="sub">Subdivisions entendues</div>
+          <div class="seg" data-key="subdiv"><button data-v="auto">Auto</button><button data-v="1">Aucune</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+        <div><div class="sub">Accent de chaque temps <small>(clic : fort → moyen → faible → muet)</small></div>
+          <div class="accents" id="accents"></div></div>
+      </div></div>
     <div class="set"><label>Après chaque série <small>(Jeu / Entraînement)</small></label>
       <div class="seg" data-key="autoNext"><button data-v="1">Enchaîner</button><button data-v="0">Pause pour revoir</button></div></div>
     <div class="set"><label>Mode</label>
@@ -207,7 +223,7 @@ const $ = id => document.getElementById(id);
 const NAMES = ['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
 const STEPS = [0,2,4,5,7,9,11];
 const START = {R:60, L:48};       // Do3 (do central) pour la main droite, Do2 pour la gauche
-const COUNT_IN = 4;
+let COUNT_IN = 4;                 // décompte : une mesure (au moins 3 temps)
 const BLACK = new Set([1,3,6,8,10]);
 const HAND_TXT = {R:'main droite', L:'main gauche', B:'deux mains'};
 const DIR_TXT = {ar:'aller-retour', up:'montée', down:'descente'};
@@ -218,8 +234,9 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
-S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0;
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,1,2,2,2], pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
+S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
+if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,1,2,2,2];
 
 const G = {phase:'idle', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:0};
 let R = null, nextTimer = null, previewEvs = [];
@@ -273,7 +290,7 @@ function buildEvents(){
                   seg: dir === 'down' ? 'down' : (dir === 'up' || i < upLen ? 'up' : 'down')});
       });
       const beats = (notes.length - 1) / N, beatLen = pulse ? 1 : N / N0;   // temps du palier
-      if (hi === 0) for (let j = 0; j < beats + (k === L.length - 1 ? 1 : 0); j++) grid.push({b: offset + j * beatLen, num: j % 4 + 1, acc: j % 4 === 0, lvl: N, first: j === 0});
+      if (hi === 0) for (let j = 0; j < beats + (k === L.length - 1 ? 1 : 0); j++){ const n = grid.length % S.beats; grid.push({b: offset + j * beatLen, len: beatLen, num: n + 1, acc: n === 0, lvl: N, first: j === 0, last: k === L.length - 1 && j === beats}); }
       offset += (notes.length - 1) * step;
     });
   });
@@ -288,13 +305,31 @@ function audio(){
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
 }
-function click(dest, t, accent){
+// Clic de temps : niveau 3 = fort, 2 = moyen, 1 = faible, 0 = muet (true/false acceptés : fort / moyen)
+function click(dest, t, level){
+  if (level === true) level = 3; else if (level === false) level = 2;
+  if (!level) return;
   const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = 'sine'; o.frequency.value = accent ? 1760 : 1100;
+  o.type = 'sine'; o.frequency.value = [0, 1000, 1250, 1760][level];
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(accent ? 0.55 : 0.3, t + 0.002);
+  g.gain.exponentialRampToValueAtTime([0, 0.18, 0.32, 0.55][level], t + 0.002);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
   o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.08);
+}
+// Clic de subdivision : plus léger et d'un autre timbre
+function subTick(dest, t){
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'triangle'; o.frequency.value = 2600;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.09, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.05);
+}
+function subdivOf(lvl){ return S.subdiv === 'auto' ? lvl : (+S.subdiv || 1); }
+function beatClicks(dest, t, spbBeat, num, lvl, withSub){
+  click(dest, t, S.accents[(num - 1) % S.beats]);
+  const n = subdivOf(lvl);
+  if (withSub && n > 1) for (let k = 1; k < n; k++) subTick(dest, t + k * spbBeat / n);
 }
 function tone(dest, t, midi, dur){
   const o = ctx.createOscillator(), g = ctx.createGain();
@@ -352,12 +387,14 @@ function startRound(demo){
   const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
   const ctxNow = ctx.currentTime, perfNow = performance.now();
   const gain = ctx.createGain(); gain.connect(ctx.destination);
-  const a0 = ctxNow + lead + COUNT_IN * spb;
-  for (let k = 0; k < COUNT_IN; k++) click(gain, ctxNow + lead + k * spb, k === 0);
-  if (S.metro !== '0') for (const g of evs.grid) click(gain, a0 + g.b * spb, g.acc || g.first);
+  COUNT_IN = S.beats >= 3 ? S.beats : S.beats * (S.beats === 1 ? 4 : 2);
+  const lvl0 = evs.grid[0] ? evs.grid[0].lvl : 1, bl0 = evs.grid[0] ? evs.grid[0].len : 1;
+  const a0 = ctxNow + lead + COUNT_IN * bl0 * spb;
+  for (let k = 0; k < COUNT_IN; k++) beatClicks(gain, ctxNow + lead + k * bl0 * spb, bl0 * spb, k % S.beats + 1, lvl0, true);
+  if (S.metro !== '0') for (const g of evs.grid) beatClicks(gain, a0 + g.b * spb, g.len * spb, g.num, g.lvl, !g.last);
   if (demo) evs.forEach(e => pianoNote(gain, a0 + e.beat * spb, e.midi, e.step * spb * 1.02, 90));
   R = {evs, N, bpm, spb, lastBeat, demo, gain, done:false, endBeat:0, errors:0, wrong:0,
-       t0: perfNow + (lead + COUNT_IN * spb) * 1000 + outLat + (demo ? 0 : S.lat),
+       t0: perfNow + (lead + COUNT_IN * bl0 * spb) * 1000 + outLat + (demo ? 0 : S.lat), bl0,
        goodW: Math.max(...evs.map(e => e.gw))};
   if (!demo) G.round++;
 }
@@ -877,7 +914,7 @@ function autoFold(on){ autoFolded = on; applyFold(); }
 function settingsSummary(){
   const mode = S.mode === 'free' ? 'Libre ⏱️' : S.mode === 'zen' ? 'Entraînement' : 'Jeu ❤️';
   return `${PAT_TXT[S.pat][0].toUpperCase() + PAT_TXT[S.pat].slice(1)} · ${HAND_TXT[S.hand]} · ${octTxt()}` + (isChain() ? '' : ` · ${DIR_TXT[S.dir]}`) +
-    ` · ${S.bpm} bpm · ${mode}` + (S.octCheck === '0' ? ' · octave ignorée' : '') + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
+    ` · ${S.bpm} bpm · ${mode}` + (S.octCheck === '0' ? ' · octave ignorée' : '') + (S.mode === 'free' ? '' : ` · ${S.beats}/4 · subdivisions ${S.subdiv === 'auto' ? 'auto' : S.subdiv === '1' ? 'aucune' : S.subdiv}`) + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
 }
 function updateButtons(){
   const running = G.phase === 'play' || G.phase === 'demo' || G.phase === 'free' || G.phase === 'paused';
@@ -885,7 +922,19 @@ function updateButtons(){
   $('stopBtn').classList.toggle('hidden', G.phase !== 'paused');
   $('demoBtn').disabled = running;
 }
+function renderAccents(){
+  const box = $('accents'); box.innerHTML = '';
+  const LBL = ['muet', 'faible', 'moyen', 'fort'];
+  for (let i = 0; i < S.beats; i++){
+    const lv = S.accents[i], b = document.createElement('button');
+    b.className = 'accCol' + (lv === 0 ? ' mute' : ''); b.title = `Temps ${i + 1} : ${LBL[lv]}`; b.setAttribute('aria-label', b.title);
+    b.innerHTML = `<i style="height:${lv / 3 * 100}%"></i><span>${i + 1}</span>`;
+    b.addEventListener('click', ev => { ev.currentTarget.blur(); S.accents[i] = (S.accents[i] + 3) % 4; onSettings(); });
+    box.appendChild(b);
+  }
+}
 function renderSettings(){
+  renderAccents();
   $('setSummary').textContent = settingsSummary();
   $('octSet').classList.toggle('off', isChain()); $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
@@ -910,7 +959,7 @@ document.querySelectorAll('.seg').forEach(seg => {
   const key = seg.dataset.key;
   seg.querySelectorAll('button').forEach(b => b.addEventListener('click', ev => {
     ev.currentTarget.blur();
-    S[key] = (key === 'oct' || key === 'stepUp') ? +b.dataset.v : b.dataset.v;
+    S[key] = (key === 'oct' || key === 'stepUp' || key === 'beats') ? +b.dataset.v : b.dataset.v;
     if (key === 'liveSound' && S.liveSound === '1') audio();
     if (G.phase === 'over'){ G.phase = 'idle'; hideOverlay(); }
     onSettings();
@@ -1036,6 +1085,22 @@ function drawLane(now){
     c.fillStyle = 'rgba(163,168,209,0.8)'; c.font = '500 11px Fredoka, sans-serif';
     c.fillText(g.first && evs.levels.length > 1 ? `${g.lvl} oct. · 1` : String(g.num), x, 5);
   }
+  // indicateur des temps (accents), allumé sur le temps en cours
+  {
+    let cur = -1;
+    if (R && !R.free && !R.done){
+      if (beatNow < 0){ const ci = COUNT_IN - Math.ceil(-beatNow / (R.bl0 || 1)); cur = ((ci % S.beats) + S.beats) % S.beats; }
+      else { let gl = null; for (const g of (evs.grid || [])) if (g.b <= beatNow + 1e-6) gl = g; if (gl) cur = gl.num - 1; }
+    }
+    const kz2 = LH / (S.hand === 'B' ? 240 : 160), cw = 9 * kz2, chh = 22 * kz2, gap = 4 * kz2;
+    let x0 = W - 12 - S.beats * (cw + gap);
+    for (let i = 0; i < S.beats; i++){
+      const lv = S.accents[i], x = x0 + i * (cw + gap), y = 18;
+      c.fillStyle = 'rgba(255,255,255,0.08)'; rrect(c, x, y, cw, chh, 3); c.fill();
+      if (lv){ const hh = chh * lv / 3; c.fillStyle = i === cur ? '#ff9f43' : 'rgba(127,140,255,0.55)'; rrect(c, x, y + chh - hh, cw, hh, 3); c.fill(); }
+      else if (i === cur){ c.strokeStyle = '#ff9f43'; c.lineWidth = 1.5; rrect(c, x, y, cw, chh, 3); c.stroke(); }
+    }
+  }
   // ligne de frappe
   c.save(); c.shadowColor = '#ff9f43'; c.shadowBlur = 16; c.fillStyle = '#ff9f43'; c.fillRect(hitX - 2, 0, 4, LH); c.restore();
 
@@ -1074,9 +1139,9 @@ function drawLane(now){
   if (R && R.free){
     if (!R.started || R.done){ c.fillStyle = 'rgba(238,240,255,0.8)'; c.font = '500 18px Fredoka, sans-serif'; c.fillText(R.done ? '🔁 Rejoue Do pour un nouvel essai' : '⏱️ Joue Do pour lancer le chrono', W * 0.62, LH - 22); }
   } else if (R && !R.done && beatNow < 0){
-    const n = Math.ceil(-beatNow);
+    const n = Math.ceil(-beatNow / (R.bl0 || 1)), beatNowC = beatNow / (R.bl0 || 1);
     if (n <= COUNT_IN){
-      const frac = n + beatNow;   // 1 → 0 pendant le temps
+      const frac = n + beatNowC;   // 1 → 0 pendant le temps
       c.globalAlpha = 0.35 + 0.65 * frac; c.fillStyle = '#ff9f43'; c.font = '700 64px Fredoka, sans-serif';
       c.fillText(String(COUNT_IN - n + 1), W * 0.62, LH / 2); c.globalAlpha = 1;
     }
