@@ -43,6 +43,9 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .setTog{font-size:14px;font-weight:600;color:var(--violet);white-space:nowrap}
 .set.off{opacity:.35;pointer-events:none}
 .metroGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 16px;background:rgba(0,0,0,.12);border-radius:12px;padding:10px}
+.metroGrid.noAdv .adv{display:none}
+.linkBtn{background:none;border:none;padding:0 0 0 8px;font-size:13px;font-weight:600;color:var(--violet);cursor:pointer}
+.linkBtn:hover{background:none;text-decoration:underline}
 .metroGrid .sub{font-size:12px;color:var(--muted);margin-bottom:4px}
 .accents{display:flex;gap:8px;align-items:flex-end;height:64px}
 .accCol{position:relative;width:34px;height:64px;border-radius:8px;background:rgba(255,255,255,.07);cursor:pointer;border:none;padding:0;overflow:hidden}
@@ -163,15 +166,15 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="num"><button data-step="-1" aria-label="moins vite">−</button><input id="bpmIn" type="number" min="30" max="240" step="1" inputmode="numeric"><button data-step="1" aria-label="plus vite">+</button><span class="unit">bpm</span></div></div>
     <div class="set"><label>Palier après une gamme sans faute</label>
       <div class="seg" data-key="stepUp"><button data-v="0">Fixe</button><button data-v="1">+1</button><button data-v="2">+2</button><button data-v="4">+4</button><button data-v="8">+8</button></div></div>
-    <div class="set wide metroSet"><label>🥁 Métronome <small>(le décompte reste toujours)</small></label>
-      <div class="metroGrid">
+    <div class="set wide metroSet"><label>🥁 Métronome <small>(le décompte reste toujours)</small> <button type="button" id="metroAdvBtn" class="linkBtn">Réglages avancés ▾</button></label>
+      <div class="metroGrid" id="metroGrid">
         <div><div class="sub">Clics pendant la série</div>
           <div class="seg" data-key="metro"><button data-v="1">Activé</button><button data-v="0">Coupé · bonus ×1,5</button></div></div>
-        <div><div class="sub">Temps par mesure (x/4)</div>
+        <div class="adv"><div class="sub">Temps par mesure (x/4)</div>
           <div class="seg" data-key="beats"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div>
-        <div><div class="sub">Subdivisions entendues</div>
+        <div class="adv"><div class="sub">Subdivisions entendues</div>
           <div class="seg" data-key="subdiv"><button data-v="auto">Auto</button><button data-v="1">Aucune</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
-        <div><div class="sub">Accent de chaque temps <small>(clic : fort → moyen → faible → muet)</small></div>
+        <div class="adv"><div class="sub">Accent de chaque temps <small>(clic : fort → moyen → faible → muet)</small></div>
           <div class="accents" id="accents"></div></div>
       </div></div>
     <div class="set"><label>Après chaque série <small>(Jeu / Entraînement)</small></label>
@@ -288,9 +291,10 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,1,2,2,2], pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
-if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,1,2,2,2];
+if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,2,2,2,2];
+if (S.accV !== 2){ if (S.accents.join() === '3,2,1,2,2,2') S.accents = [3,2,2,2,2,2]; S.accV = 2; }   // nouvel accent par défaut : fort, moyen, moyen, moyen
 
 const G = {phase:'idle', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:0};
 let R = null, nextTimer = null, previewEvs = [];
@@ -1035,6 +1039,7 @@ function renderAccents(){
 }
 function renderSettings(){
   renderAccents();
+  $('metroGrid').classList.toggle('noAdv', S.metroAdv !== '1'); $('metroAdvBtn').textContent = S.metroAdv === '1' ? 'Masquer les réglages avancés ▴' : 'Réglages avancés ▾';
   $('setSummary').textContent = settingsSummary();
   $('octSet').classList.toggle('off', isChain()); $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
@@ -1084,6 +1089,7 @@ $('latReset').addEventListener('click', e => { e.currentTarget.blur(); setLat(0)
 $('midiBtn').addEventListener('click', e => { e.currentTarget.blur(); audio(); connectMidi(); });
 $('playBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePlay(); });
 $('setHead').addEventListener('click', toggleFold);
+$('metroAdvBtn').addEventListener('click', e => { e.preventDefault(); e.currentTarget.blur(); S.metroAdv = S.metroAdv === '1' ? '0' : '1'; onSettings(); });
 $('setHead').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); toggleFold(); } });
 $('stopBtn').addEventListener('click', e => { e.currentTarget.blur(); finishSession(); });
 $('demoBtn').addEventListener('click', e => { e.currentTarget.blur(); startDemo(); });
