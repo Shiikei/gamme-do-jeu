@@ -164,6 +164,8 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="seg" data-key="mode"><button data-v="game">Jeu ❤️</button><button data-v="zen">Entraînement</button><button data-v="free">Libre ⏱️</button></div></div>
     <div class="set"><label>Son de piano quand je joue <small>(si ton clavier est muet)</small></label>
       <div class="seg" data-key="liveSound"><button data-v="0">Non</button><button data-v="1">Oui</button></div></div>
+    <div class="set"><label>Octave <small>(ta 1re note fixe l'octave de départ)</small></label>
+      <div class="seg" data-key="octCheck"><button data-v="1">Vérifiée</button><button data-v="0">Ignorée</button></div></div>
     <div class="set"><label>Décalage <small>(si tout sort « un peu tard » alors que tu es dans le temps)</small></label>
       <div class="range"><input type="range" id="lat" min="-200" max="300" step="5" aria-label="décalage"></div>
       <div class="num" id="latNum" style="margin-top:6px"><button data-lat="-5" aria-label="moins 5 ms">−</button><input id="latIn" type="number" min="-200" max="300" step="1" inputmode="numeric"><button data-lat="5" aria-label="plus 5 ms">+</button><span class="unit">ms</span><button id="latReset" title="Remettre le décalage à 0" style="width:auto;padding:6px 12px;font-size:14px;white-space:nowrap">↺ Reset</button></div></div>
@@ -244,7 +246,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Pause pour revoir</b> : à la fin de chaque série, le jeu s'arrête et la piste montre toute la série (couleurs, doigté, trait d'avance/retard). Espace = série suivante.</li>
       <li><b>Stop</b> affiche le <b>récap de la séance</b> : par essai, montée / descente / total (tempo joué, % de notes justes, régularité), moyennes et écart à la cible. L'<b>historique</b> garde un résumé par exercice et par jour.</li>
       <li><b>Mode Libre ⏱️</b> : pas de métronome. Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
-      <li>Le jeu vérifie la <b>note</b> et le <b>rythme</b>. Il ne vérifie pas encore l'octave ni le doigté (prévu en v2 avec la caméra).</li>
+      <li>Le jeu vérifie la <b>note</b>, l'<b>octave</b> et le <b>rythme</b>. Pour l'octave, ta <b>1re note</b> (pour chaque main) fixe l'octave de départ : tu peux commencer où tu veux, ensuite chaque note doit être dans la bonne octave. Réglage « Octave : ignorée » pour revenir à l'ancien comportement. Le doigté se vérifie avec la caméra (v2).</li>
       <li>Son de piano : <b>Acoustic Grand Piano</b> (General MIDI, banque FluidR3 GM de Frank Wen, licence CC BY 3.0, via midi-js-soundfonts). Active « Son de piano quand je joue » seulement si ton clavier ne produit pas de son lui-même.</li>
       <li>Pas de clavier MIDI sous la main ? Teste avec les touches <b>Q S D F G H J K L M</b> du clavier d'ordinateur (AZERTY).</li>
     </ul>
@@ -270,7 +272,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', stepUp:4, metro:'1', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0;
 
 const G = {phase:'idle', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:0};
@@ -730,18 +732,22 @@ function freeNote(midi, ts){
     if (!first || pc !== first.pc){ flash(midi, 'n'); return; }
     startFree(true);
   }
-  let best = null, bd = Infinity;
+  let best = null, bd = Infinity, octMiss = null;
   for (const h in R.seq){
     const e = R.seq[h][R.ptr[h]];
-    if (e && e.pc === pc){ const d = Math.abs(midi - e.midi); if (d < bd){ bd = d; best = e; } }
+    if (e && e.pc === pc){
+      if (!octOk(e, midi)){ octMiss = octMiss || e; continue; }
+      const d = Math.abs(midi - expectedMidi(e)); if (d < bd){ bd = d; best = e; }
+    }
   }
   if (!best){
     if (!R.started){ flash(midi, 'n'); return; }
     R.wrong++; (R.wrongList = R.wrongList || []).push(midi); flash(midi, 'bad');
     { const mh = R.seq.R ? 'R' : 'L', ne = R.seq[mh][R.ptr[mh]]; addWrongSeg(ne ? ne.seg : 'down'); }
-    popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
+    popup(wrongMsg(midi, octMiss), '#ff4757', octMiss ? octMiss.hand : S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
     return;
   }
+  fixOct(best, midi);
   if (!R.started){ R.started = true; setFeedback('⏱️ C\'est parti, le chrono tourne…'); }
   best.state = 'perfect'; best.t = ts; R.ptr[best.hand]++; R.lastT = ts;
   flash(midi, 'ok');
@@ -795,20 +801,28 @@ function endFree(){
 }
 
 /* ---------- Jugement des notes ---------- */
+/* Octave : la 1re note juste de chaque main fixe le décalage d'octave, ensuite chaque note doit le respecter */
+function octShift(hand){ return R.oct ? R.oct[hand] : undefined; }
+function octOk(e, midi){ if (S.octCheck === '0') return true; const sh = octShift(e.hand); return sh === undefined || midi - e.midi === sh; }
+function fixOct(e, midi){ R.oct = R.oct || {}; if (R.oct[e.hand] === undefined) R.oct[e.hand] = Math.round((midi - e.midi) / 12) * 12; }
+function expectedMidi(e){ return e.midi + (octShift(e.hand) || 0); }
+function wrongMsg(midi, e){ return e ? `Fausse note (${noteName(midi)} · mauvaise octave, ${noteName(expectedMidi(e))} attendu)` : `Fausse note (${noteName(midi)})`; }
 function onNote(midi, ts){
   if (R && R.free && G.phase === 'free'){ freeNote(midi, ts); return; }
   if (!R || R.demo || R.done || G.phase !== 'play'){ flash(midi, 'n'); return; }
   const pc = midi % 12;
-  let best = null, bestD = Infinity, bestDt = 0;
+  let best = null, bestD = Infinity, bestDt = 0, octMiss = null;
   for (const e of R.evs){
     if (e.state !== 'pending' || e.pc !== pc) continue;
     const dt = ts - (R.t0 + e.beat * R.spb * 1000);
     if (Math.abs(dt) <= e.gw){
-      const d = Math.abs(dt) + Math.abs(midi - e.midi) * 0.01;
+      if (!octOk(e, midi)){ octMiss = octMiss || e; continue; }
+      const d = Math.abs(dt) + Math.abs(midi - expectedMidi(e)) * 0.01;
       if (d < bestD){ bestD = d; best = e; bestDt = dt; }
     }
   }
   if (best){
+    fixOct(best, midi);
     const perfect = Math.abs(bestDt) <= best.pw;
     best.state = perfect ? 'perfect' : 'good'; best.dt = bestDt; best.t = ts;
     G.combo++; G.bestCombo = Math.max(G.bestCombo, G.combo);
@@ -821,7 +835,7 @@ function onNote(midi, ts){
   if (ts < R.t0 - R.goodW){ flash(midi, 'n'); return; }   // pendant le décompte : ignoré
   R.errors++; R.wrong++; G.combo = 0; (R.wrongList = R.wrongList || []).push(midi);
   { const top = Math.max(0, ...R.evs.filter(e => e.seg === 'up').map(e => e.beat)); addWrongSeg(S.dir === 'down' ? 'down' : S.dir === 'up' || ts <= R.t0 + top * R.spb * 1000 + R.goodW ? 'up' : 'down'); }
-  popup(`Fausse note (${noteName(midi)})`, '#ff4757', S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
+  popup(wrongMsg(midi, octMiss), '#ff4757', octMiss ? octMiss.hand : S.hand === 'B' ? (midi < 60 ? 'L' : 'R') : S.hand);
   flash(midi, 'bad');
 }
 function mult(){ return Math.min(4, 1 + Math.floor(G.combo / 8)); }
@@ -963,7 +977,7 @@ function autoFold(on){ autoFolded = on; applyFold(); }
 function settingsSummary(){
   const mode = S.mode === 'free' ? 'Libre ⏱️' : S.mode === 'zen' ? 'Entraînement' : 'Jeu ❤️';
   return `${PAT_TXT[S.pat][0].toUpperCase() + PAT_TXT[S.pat].slice(1)} · ${HAND_TXT[S.hand]} · ${octTxt()}` + (isChain() ? '' : ` · ${DIR_TXT[S.dir]}`) +
-    ` · ${S.bpm} bpm · ${mode}` + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
+    ` · ${S.bpm} bpm · ${mode}` + (S.octCheck === '0' ? ' · octave ignorée' : '') + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
 }
 function updateButtons(){
   const running = G.phase === 'play' || G.phase === 'demo' || G.phase === 'free' || G.phase === 'paused';
