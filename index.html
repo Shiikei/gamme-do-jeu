@@ -827,10 +827,10 @@ function freeTimes(){
 function liveBpm(){
   if (!R || !R.free) return null;
   if (R.result) return R.result.bpm;
-  const ts = freeTimes().slice(-5);
-  if (ts.length < 2) return null;
-  const mean = (ts[ts.length - 1] - ts[0]) / (ts.length - 1);
-  return Math.round(60000 / mean / R.N);
+  const P = R.seq[R.seq.R ? 'R' : 'L'].filter(e => e.t !== undefined).slice(-5);
+  if (P.length < 2) return null;
+  const db = P[P.length - 1].beat - P[0].beat, dt = P[P.length - 1].t - P[0].t;   // en temps : tient compte des notes par temps de chaque palier
+  return db > 0 && dt > 0 ? Math.round(60000 * db / dt) : null;
 }
 function endFree(){
   R.done = true;
@@ -841,10 +841,30 @@ function endFree(){
   for (let i = 1; i < ts.length; i++) iv.push(ts[i] - ts[i - 1]);
   const mean = (ts[ts.length - 1] - ts[0]) / iv.length;
   const sd = Math.sqrt(iv.reduce((a, x) => a + (x - mean) * (x - mean), 0) / iv.length);
-  const npm = 60000 / mean, bpm = Math.round(npm / R.N), reg = Math.max(0, Math.round(100 * (1 - sd / mean)));
+  const P = R.seq[R.seq.R ? 'R' : 'L'].filter(e => e.t !== undefined);
+  const chain = !!(R.evs.levels && R.evs.levels.length > 1);
+  // régularité mesurée par temps (et non par note) : en enchaînement, les notes accélèrent volontairement
+  const per = []; for (let i = 1; i < P.length; i++){ const b = P[i].beat - P[i - 1].beat, t = P[i].t - P[i - 1].t; if (b > 0 && t > 0) per.push(t / b); }
+  const pm = per.length ? per.reduce((a, x) => a + x, 0) / per.length : mean;
+  const psd = per.length ? Math.sqrt(per.reduce((a, x) => a + (x - pm) * (x - pm), 0) / per.length) : sd;
+  const ta = analyzeTempo(P);
+  const npm = 60000 / mean, reg = Math.max(0, Math.round(100 * (1 - psd / pm)));
+  const bpm = chain && ta ? Math.round(ta.bpm) : Math.round(npm / R.N);
   R.result = {bpm, npm, reg};
-  const ta = analyzeTempo(R.seq[R.seq.R ? 'R' : 'L'].filter(e => e.t !== undefined));
-  let msg = `🏃 <b>${bpm} bpm</b> en ${RHY[R.N]} (${Math.round(npm)} notes/min) · régularité <b>${reg} %</b> · ${R.wrong} fausse${R.wrong > 1 ? 's' : ''} note${R.wrong > 1 ? 's' : ''}.`;
+  let speed;
+  if (chain){
+    const parts = [];
+    for (const N of R.evs.levels){
+      const Lp = P.filter(e => e.lvl === N); if (Lp.length < 2) continue;
+      const prev = P.filter(e => e.beat < Lp[0].beat).pop(), list = prev ? [prev].concat(Lp) : Lp;
+      const dt = list[list.length - 1].t - list[0].t; if (dt <= 0) continue;
+      const npmL = 60000 * (list.length - 1) / dt;
+      parts.push({N, pulse: Math.round(npmL / N), npm: Math.round(npmL)});
+    }
+    speed = `🏃 <b>${bpm} bpm</b> de tempo réel` + (S.chainMode === 'fingers' ? ' (pulsation du 1er palier)' : '') +
+      (parts.length ? ` · par palier : ${parts.map(x => `${x.N} oct. <b>${x.pulse}</b>`).join(' · ')} bpm (${parts.map(x => x.npm).join(' · ')} notes/min)` : '');
+  } else speed = `🏃 <b>${bpm} bpm</b> en ${RHY[R.N]} (${Math.round(npm)} notes/min)`;
+  let msg = `${speed} · régularité <b>${reg} %</b> · ${R.wrong} fausse${R.wrong > 1 ? 's' : ''} note${R.wrong > 1 ? 's' : ''}.`;
   msg += wrongReport(R.wrongList);
   if (!complete) msg += '<br>Incomplet (pause de plus de 4 s) : pas comptée pour le record.';
   else {
