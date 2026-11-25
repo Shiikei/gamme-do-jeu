@@ -145,8 +145,10 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="seg" data-key="stepUp"><button data-v="0">Fixe</button><button data-v="1">+1</button><button data-v="2">+2</button><button data-v="4">+4</button><button data-v="8">+8</button></div></div>
     <div class="set wide metroSet"><label>🥁 Métronome <small>(le décompte reste toujours)</small> <button type="button" id="metroAdvBtn" class="linkBtn">Réglages avancés ▾</button></label>
       <div class="metroGrid" id="metroGrid">
-        <div><div class="sub">Clics pendant la série</div>
+        <div><div class="sub">Clics pendant la série (Jeu / Entraînement)</div>
           <div class="seg" data-key="metro"><button data-v="1">Activé</button><button data-v="0">Coupé · bonus ×1,5</button></div></div>
+        <div><div class="sub">En mode Libre ⏱️ (au tempo cible, en continu)</div>
+          <div class="seg" data-key="freeMetro"><button data-v="0">Coupé</button><button data-v="1">Activé</button></div></div>
         <div class="adv"><div class="sub">Temps par mesure (x/4)</div>
           <div class="seg" data-key="beats"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div>
         <div class="adv"><div class="sub">Subdivisions entendues</div>
@@ -210,7 +212,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Enchaînement 2 → 3 → 4</b> : une seule série sans pause, en aller-retour, de 2 octaves (croches) à 3 (triolets) puis 4 (doubles-croches) ; le Do final d'un palier est le premier du suivant. « Accélère » garde la pulsation (les notes vont plus vite), « Même vitesse de doigts » garde la vitesse des notes (la pulsation ralentit). Le tempo affiché est celui du premier palier.</li>
       <li><b>Pause pour revoir</b> : à la fin de chaque série, le jeu s'arrête et la piste montre toute la série (couleurs, doigté, trait d'avance/retard). Espace = série suivante.</li>
       <li><b>Stop</b> affiche le <b>récap de la séance</b> : par essai, montée / descente / total (tempo joué, % de notes justes, régularité), moyennes et écart à la cible. L'<b>historique</b> garde un résumé par exercice et par jour.</li>
-      <li><b>Mode Libre ⏱️</b> : pas de métronome. Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
+      <li><b>Mode Libre ⏱️</b> : pas de métronome par défaut (réglage « En mode Libre : Activé » pour l'entendre en continu au tempo cible, avec tes accents et subdivisions). Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
       <li>Le jeu vérifie la <b>note</b>, l'<b>octave</b> et le <b>rythme</b>. Pour l'octave, ta <b>1re note</b> (pour chaque main) fixe l'octave de départ : tu peux commencer où tu veux, ensuite chaque note doit être dans la bonne octave. Réglage « Octave : ignorée » pour revenir à l'ancien comportement. Le doigté se vérifie avec la caméra (v2).</li>
       <li>Son de piano : <b>Acoustic Grand Piano</b> (General MIDI, banque FluidR3 GM de Frank Wen, licence CC BY 3.0, via midi-js-soundfonts). Active « Son de piano quand je joue » seulement si ton clavier ne produit pas de son lui-même.</li>
       <li>Noms des octaves en <b>notation internationale</b> : le do du milieu du clavier (4e Do en partant de la gauche sur 88 touches) s'appelle <b>Do4</b>.</li>
@@ -238,7 +240,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', freeMetro:'0', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
 if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,2,2,2,2];
 if (S.accV !== 2){ if (S.accents.join() === '3,2,1,2,2,2') S.accents = [3,2,2,2,2,2]; S.accV = 2; }   // nouvel accent par défaut : fort, moyen, moyen, moyen
@@ -408,13 +410,13 @@ function silence(){
   if (R && R.gain){ try{ R.gain.disconnect(); }catch(e){} }
 }
 function stopAll(msg){
-  autoFold(false);
+  autoFold(false); stopFreeMetro();
   silence(); R = null; G.phase = 'idle';
   lockSettings(false); updateButtons();
   if (msg) setFeedback(msg);
 }
 function startGame(){
-  autoFold(true);
+  autoFold(true); stopFreeMetro();
   silence(); hideOverlay();
   Object.assign(G, {phase:'play', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:getRec().best});
   newSession();
@@ -423,7 +425,7 @@ function startGame(){
   startRound(false);
 }
 function startDemo(){
-  autoFold(true);
+  autoFold(true); stopFreeMetro();
   silence(); hideOverlay();
   G.phase = 'demo'; lockSettings(true); updateButtons();
   setFeedback('🔊 Écoute et regarde : chaque note sonne quand elle touche la ligne orange.');
@@ -700,9 +702,31 @@ function tempoChart(loc, target){
   </svg>`;
 }
 
+/* ---------- Métronome continu du mode libre ---------- */
+let FM = null;
+function freeLevel(){
+  if (R && R.free && R.seq){ const mh = R.seq.R ? 'R' : 'L', e = R.seq[mh][R.ptr[mh]]; if (e && R.started) return e.lvl; }
+  return levels()[0];
+}
+function startFreeMetro(){
+  stopFreeMetro(); audio();
+  const spb = 60 / S.bpm, gain = ctx.createGain(); gain.connect(ctx.destination);
+  const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, first = ctx.currentTime + 0.15;
+  FM = {spb, gain, next: first, n: 0, perfStart: performance.now() + 150 + outLat};
+  FM.timer = setInterval(schedFreeMetro, 25); schedFreeMetro();
+}
+function schedFreeMetro(){
+  if (!FM || !ctx) return;
+  while (FM.next < ctx.currentTime + 0.12){
+    beatClicks(FM.gain, FM.next, FM.spb, FM.n % S.beats + 1, freeLevel(), true);
+    FM.n++; FM.next += FM.spb;
+  }
+}
+function stopFreeMetro(){ if (!FM) return; clearInterval(FM.timer); try{ FM.gain.disconnect(); }catch(e){} FM = null; }
+
 /* ---------- Mode libre ---------- */
 function startFree(rearm){
-  if (!rearm) autoFold(true);
+  if (!rearm){ autoFold(true); if (S.freeMetro === '1') startFreeMetro(); }
   silence(); hideOverlay();
   const evs = buildEvents(), seq = {}, ptr = {};
   for (const e of evs){ (seq[e.hand] = seq[e.hand] || []).push(e); ptr[e.hand] = 0; }
@@ -919,7 +943,7 @@ function autoFold(on){ autoFolded = on; applyFold(); }
 function settingsSummary(){
   const mode = S.mode === 'free' ? 'Libre ⏱️' : S.mode === 'zen' ? 'Entraînement' : 'Jeu ❤️';
   return `${PAT_TXT[S.pat][0].toUpperCase() + PAT_TXT[S.pat].slice(1)} · ${HAND_TXT[S.hand]} · ${octTxt()}` + (isChain() ? '' : ` · ${DIR_TXT[S.dir]}`) +
-    ` · ${S.bpm} bpm · ${mode}` + (S.octCheck === '0' ? ' · octave ignorée' : '') + (S.mode === 'free' ? '' : ` · ${S.beats}/4 · subdivisions ${S.subdiv === 'auto' ? 'auto' : S.subdiv === '1' ? 'aucune' : S.subdiv}`) + (S.mode === 'free' ? '' : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
+    ` · ${S.bpm} bpm · ${mode}` + (S.octCheck === '0' ? ' · octave ignorée' : '') + (S.mode === 'free' ? '' : ` · ${S.beats}/4 · subdivisions ${S.subdiv === 'auto' ? 'auto' : S.subdiv === '1' ? 'aucune' : S.subdiv}`) + (S.mode === 'free' ? ` · métronome ${S.freeMetro === '1' ? 'activé' : 'coupé'}` : ` · métronome ${S.metro === '0' ? 'coupé' : 'activé'}` + (S.autoNext === '0' ? ' · pause entre séries' : ''));
 }
 function updateButtons(){
   const running = G.phase === 'play' || G.phase === 'demo' || G.phase === 'free' || G.phase === 'paused';
@@ -1095,7 +1119,8 @@ function drawLane(now){
   // indicateur des temps (accents), allumé sur le temps en cours
   {
     let cur = -1;
-    if (R && !R.free && !R.done){
+    if (FM){ const el = (now - FM.perfStart) / (FM.spb * 1000); if (el >= 0) cur = Math.floor(el) % S.beats; }
+    else if (R && !R.free && !R.done){
       if (beatNow < 0){ const ci = COUNT_IN - Math.ceil(-beatNow / (R.bl0 || 1)); cur = ((ci % S.beats) + S.beats) % S.beats; }
       else { let gl = null; for (const g of (evs.grid || [])) if (g.b <= beatNow + 1e-6) gl = g; if (gl) cur = gl.num - 1; }
     }
