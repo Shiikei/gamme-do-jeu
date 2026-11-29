@@ -42,6 +42,9 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .setSum{flex:1;font-size:14px;color:#d6d9f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .setTog{font-size:14px;font-weight:600;color:var(--violet);white-space:nowrap}
 .set.off{opacity:.35;pointer-events:none}
+.seg.multi button.on::before{content:'✓ ';}
+.seg.multi.shake{animation:shk .3s}
+@keyframes shk{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .metroGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 16px;background:rgba(0,0,0,.12);border-radius:12px;padding:10px}
 .metroGrid.noAdv .adv{display:none}
 .linkBtn{background:none;border:none;padding:0 0 0 8px;font-size:13px;font-weight:600;color:var(--violet);cursor:pointer}
@@ -155,13 +158,12 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <div class="seg" data-key="pat"><button data-v="scale">Gamme</button><button data-v="arp">Arpège Do-Mi-Sol</button></div></div>
     <div class="set"><label>Main</label>
       <div class="seg" data-key="hand"><button data-v="R">Droite</button><button data-v="L">Gauche</button><button data-v="B">Deux mains</button></div></div>
-    <div class="set wide"><label>Enchaînement des octaves <small>(une série sans pause, palier par palier, toujours en aller-retour)</small></label>
-      <div class="seg" data-key="chain"><button data-v="0">Non</button><button data-v="234">2 → 3 → 4</button><button data-v="1234">1 → 2 → 3 → 4</button></div>
-      <div class="seg" data-key="chainMode" id="chainModeSeg" style="margin-top:6px"><button data-v="pulse">🚀 Accélère (même pulsation)</button><button data-v="fingers">🟰 Même vitesse de doigts</button></div></div>
     <div class="set" id="dirSet"><label>Sens</label>
       <div class="seg" data-key="dir"><button data-v="ar">Aller-retour</button><button data-v="up">Montée</button><button data-v="down">Descente</button></div></div>
-    <div class="set wide" id="octSet"><label>Octaves (et rythme)</label>
-      <div class="seg" data-key="oct"><button data-v="1">1 · noires</button><button data-v="2">2 · croches</button><button data-v="3">3 · triolets</button><button data-v="4">4 · doubles</button></div></div>
+    <div class="set wide" id="octSet"><label>Octaves (et rythme) <small>(coche-en une, ou plusieurs pour les enchaîner sans pause, en aller-retour, dans l'ordre croissant)</small></label>
+      <div class="seg multi" id="octTog"><button data-oct="1">1 · noires</button><button data-oct="2">2 · croches</button><button data-oct="3">3 · triolets</button><button data-oct="4">4 · doubles</button></div>
+      <div class="seg" data-key="chainMode" id="chainModeSeg" style="margin-top:6px"><button data-v="pulse">🚀 Accélère (même pulsation)</button><button data-v="fingers">🟰 Même vitesse de doigts</button></div>
+      <div id="octHint" class="recapSub" style="margin-top:4px"></div></div>
     <div class="set"><label><span id="lblTempo">Tempo de départ</span> <small>(tape la valeur ou utilise − / +)</small></label>
       <div class="num"><button data-step="-1" aria-label="moins vite">−</button><input id="bpmIn" type="number" min="30" max="240" step="1" inputmode="numeric"><button data-step="1" aria-label="plus vite">+</button><span class="unit">bpm</span></div></div>
     <div class="set"><label>Palier après une gamme sans faute</label>
@@ -263,7 +265,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li><b>Gamme sans faute</b> : bonus et le tempo monte du <b>palier</b> choisi (+1 à +8, ou fixe). Métronome coupé : bonus ×1,5. Toutes les notes en « Parfait » : bonus doublé 🌟</li>
       <li>Une erreur (note ratée ou fausse note) te fait perdre un cœur. 0 cœur = fin de partie. En mode <b>Entraînement</b>, pas de cœurs et pas de record.</li>
       <li><b>Arpège Do-Mi-Sol</b> : même principe, sur 1 à 4 octaves (1 octave = noires… 4 = doubles-croches). Doigtés : main droite (1-2-3) × octaves + 5 en montant ; main gauche 5-4-2 puis 1-4-2… et 1 sur le dernier Do. En descendant, l'inverse.</li>
-      <li><b>Enchaînement 2 → 3 → 4</b> : une seule série sans pause, en aller-retour, de 2 octaves (croches) à 3 (triolets) puis 4 (doubles-croches) ; le Do final d'un palier est le premier du suivant. « Accélère » garde la pulsation (les notes vont plus vite), « Même vitesse de doigts » garde la vitesse des notes (la pulsation ralentit). Le tempo affiché est celui du premier palier.</li>
+      <li><b>Enchaînement</b> : coche plusieurs octaves (par ex. 2, 3 et 4) pour une seule série sans pause, en aller-retour, de 2 octaves (croches) à 3 (triolets) puis 4 (doubles-croches) ; le Do final d'un palier est le premier du suivant. « Accélère » garde la pulsation (les notes vont plus vite), « Même vitesse de doigts » garde la vitesse des notes (la pulsation ralentit). Le tempo affiché est celui du premier palier.</li>
       <li><b>Pause pour revoir</b> : à la fin de chaque série, le jeu s'arrête et la piste montre toute la série (couleurs, doigté, trait d'avance/retard). Espace = série suivante.</li>
       <li><b>Stop</b> affiche le <b>récap de la séance</b> : par essai, montée / descente / total (tempo joué, % de notes justes, régularité), moyennes et écart à la cible. L'<b>historique</b> garde un résumé par exercice et par jour.</li>
       <li><b>Mode Libre ⏱️</b> : pas de métronome par défaut (réglage « En mode Libre : Activé » pour l'entendre en continu au tempo cible, avec tes accents et subdivisions). Le chrono démarre à ta première note (Do) et s'arrête à la dernière. Tu obtiens ta vitesse en bpm (selon le rythme choisi : noires, croches…) et ta régularité. Le record de vitesse ne compte que les gammes complètes sans fausse note. Pour rejouer, recommence simplement par Do.</li>
@@ -296,6 +298,9 @@ const store = {
 
 const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', freeMetro:'0', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
+if (!Array.isArray(S.octs) || !S.octs.length) S.octs = S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct];
+syncOcts();
+function syncOcts(){ S.octs = [...new Set(S.octs.map(Number))].filter(n => n >= 1 && n <= 4).sort((a, b) => a - b); if (!S.octs.length) S.octs = [1]; S.oct = S.octs[0]; S.chain = S.octs.length > 1 ? S.octs.join('') : '0'; }
 if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,2,2,2,2];
 if (S.accV !== 2){ if (S.accents.join() === '3,2,1,2,2,2') S.accents = [3,2,2,2,2,2]; S.accV = 2; }   // nouvel accent par défaut : fort, moyen, moyen, moyen
 
@@ -306,8 +311,8 @@ G.freeHist = []; G.freeTry = 0;
 const popups = [], keyFlash = new Map();
 
 /* ---------- Gamme et doigtés ---------- */
-function levels(){ return S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct]; }
-function isChain(){ return S.chain === '234' || S.chain === '1234'; }
+function levels(){ return S.octs.length > 1 ? S.octs.slice() : [S.oct]; }
+function isChain(){ return S.octs.length > 1; }
 // Une série = un ou plusieurs paliers (octaves) ; en enchaînement, le Do final d'un palier est le premier du suivant
 function buildEvents(){
   const L = levels(), chain = L.length > 1, dir = chain ? 'ar' : S.dir, N0 = L[0];
@@ -1086,10 +1091,12 @@ function renderSettings(){
   renderAccents();
   $('metroGrid').classList.toggle('noAdv', S.metroAdv !== '1'); $('metroAdvBtn').textContent = S.metroAdv === '1' ? 'Masquer les réglages avancés ▴' : 'Réglages avancés ▾';
   $('setSummary').textContent = settingsSummary();
-  $('octSet').classList.toggle('off', isChain()); $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
+  $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
+  document.querySelectorAll('#octTog button').forEach(b => b.classList.toggle('on', S.octs.includes(+b.dataset.oct)));
+  $('octHint').textContent = isChain() ? `Enchaînement : ${S.octs.join(' → ')} octaves, sans pause (le sens est toujours aller-retour).` : '';
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
   $('lblTempo').textContent = S.mode === 'free' ? 'Tempo cible' : 'Tempo de départ';
-  document.querySelectorAll('.seg').forEach(seg => {
+  document.querySelectorAll('.seg[data-key]').forEach(seg => {
     const key = seg.dataset.key;
     seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(S[key]) === b.dataset.v));
   });
@@ -1105,7 +1112,18 @@ function onSettings(){
   $('histSel').dataset.chosen = ''; renderHistory();
   resize(); renderRecords();
 }
-document.querySelectorAll('.seg').forEach(seg => {
+document.querySelectorAll('#octTog button').forEach(b => b.addEventListener('click', ev => {
+  ev.currentTarget.blur();
+  const n = +b.dataset.oct;
+  if (S.octs.includes(n)){
+    if (S.octs.length === 1){ const t = $('octTog'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake'); return; }   // au moins une octave
+    S.octs = S.octs.filter(x => x !== n);
+  } else S.octs = S.octs.concat(n);
+  syncOcts();
+  if (G.phase === 'over'){ G.phase = 'idle'; hideOverlay(); }
+  onSettings();
+}));
+document.querySelectorAll('.seg[data-key]').forEach(seg => {
   const key = seg.dataset.key;
   seg.querySelectorAll('button').forEach(b => b.addEventListener('click', ev => {
     ev.currentTarget.blur();
