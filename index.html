@@ -53,6 +53,7 @@ kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:
 .setTog{font-size:14px;font-weight:600;color:var(--violet);white-space:nowrap}
 .set.off{opacity:.35;pointer-events:none}
 .seg.multi button.on::before{content:'✓ ';}
+button.primary.blocked{opacity:.5}
 .seg.multi.shake{animation:shk .3s}
 @keyframes shk{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .metroGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 16px;background:rgba(0,0,0,.12);border-radius:12px;padding:10px}
@@ -320,9 +321,9 @@ const store = {
 
 const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', freeMetro:'0', micSens:56, pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
-if (!Array.isArray(S.octs) || !S.octs.length) S.octs = S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct];
+if (!Array.isArray(S.octs)) S.octs = S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct];
 syncOcts();
-function syncOcts(){ S.octs = [...new Set(S.octs.map(Number))].filter(n => n >= 1 && n <= 4).sort((a, b) => a - b); if (!S.octs.length) S.octs = [1]; S.oct = S.octs[0]; S.chain = S.octs.length > 1 ? S.octs.join('') : '0'; }
+function syncOcts(){ S.octs = [...new Set(S.octs.map(Number))].filter(n => n >= 1 && n <= 4).sort((a, b) => a - b); if (S.octs.length) S.oct = S.octs[0]; S.chain = S.octs.length > 1 ? S.octs.join('') : '0'; }
 if (!Array.isArray(S.accents) || S.accents.length < 6) S.accents = [3,2,2,2,2,2];
 if (S.accV !== 2){ if (S.accents.join() === '3,2,1,2,2,2') S.accents = [3,2,2,2,2,2]; S.accV = 2; }   // nouvel accent par défaut : fort, moyen, moyen, moyen
 
@@ -333,7 +334,7 @@ G.freeHist = []; G.freeTry = 0;
 const popups = [], keyFlash = new Map();
 
 /* ---------- Gamme et doigtés ---------- */
-function levels(){ return S.octs.length > 1 ? S.octs.slice() : [S.oct]; }
+function levels(){ return S.octs.length > 1 ? S.octs.slice() : S.octs.length ? [S.oct] : []; }
 function isChain(){ return S.octs.length > 1; }
 // Une série = un ou plusieurs paliers (octaves) ; en enchaînement, le Do final d'un palier est le premier du suivant
 function buildEvents(){
@@ -382,7 +383,7 @@ function buildEvents(){
       offset += (notes.length - 1) * step;
     });
   });
-  evs.grid = grid; evs.levels = L; evs.spN = Math.max(...L.map(N => pulse ? N : N0));
+  evs.grid = grid; evs.levels = L; evs.spN = L.length ? Math.max(...L.map(N => pulse ? N : N0)) : 1;
   return evs;
 }
 
@@ -499,6 +500,7 @@ function stopAll(msg){
   if (msg) setFeedback(msg);
 }
 function startGame(){
+  if (needOctave()) return;
   autoFold(true); stopFreeMetro();
   silence(); hideOverlay();
   Object.assign(G, {phase:'play', score:0, combo:0, bestCombo:0, hearts:3, bpm:S.bpm, round:0, maxClean:0, prevBest:getRec().best});
@@ -508,6 +510,7 @@ function startGame(){
   startRound(false);
 }
 function startDemo(){
+  if (needOctave()) return;
   autoFold(true); stopFreeMetro();
   silence(); hideOverlay();
   G.phase = 'demo'; lockSettings(true); updateButtons();
@@ -810,6 +813,7 @@ function stopFreeMetro(){ if (!FM) return; clearInterval(FM.timer); try{ FM.gain
 
 /* ---------- Mode libre ---------- */
 function startFree(rearm){
+  if (!rearm && needOctave()) return;
   if (!rearm){ autoFold(true); if (S.freeMetro === '1') startFreeMetro(); }
   silence(); hideOverlay();
   const evs = buildEvents(), seq = {}, ptr = {};
@@ -1133,7 +1137,7 @@ function micFrame(){
 
 /* ---------- Records ---------- */
 function cfgKey(){ return isChain() ? `${S.hand}-c${S.chain}${S.chainMode === 'fingers' ? 'f' : 'p'}-ar` + (S.pat === 'arp' ? '-arp' : '') : `${S.hand}-${S.oct}-${S.dir}` + (S.pat === 'arp' ? '-arp' : ''); }
-function octTxt(){ return isChain() ? `${S.chain.split('').join('→')} octaves enchaînées (${S.chainMode === 'fingers' ? 'même vitesse de doigts' : 'accélère'})` : `${S.oct} octave${S.oct > 1 ? 's' : ''} (${RHY[S.oct]})`; }
+function octTxt(){ if (!S.octs.length) return 'aucune octave choisie'; return isChain() ? `${S.chain.split('').join('→')} octaves enchaînées (${S.chainMode === 'fingers' ? 'même vitesse de doigts' : 'accélère'})` : `${S.oct} octave${S.oct > 1 ? 's' : ''} (${RHY[S.oct]})`; }
 function today(){ const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
 function getRec(){
   const r = Object.assign({best:0, tempo:0, day:'', dayBest:0}, store.get('gdj.records', {})[cfgKey()] || {});
@@ -1186,7 +1190,18 @@ function updateButtons(){
   const running = G.phase === 'play' || G.phase === 'demo' || G.phase === 'free' || G.phase === 'paused';
   $('playBtn').innerHTML = G.phase === 'paused' ? '▶ Série suivante <kbd>Espace</kbd>' : running ? '■ Stop <kbd>Espace</kbd>' : '▶ Jouer <kbd>Espace</kbd>';
   $('stopBtn').classList.toggle('hidden', G.phase !== 'paused');
-  $('demoBtn').disabled = running;
+  const none = !S.octs.length && !running;
+  $('demoBtn').disabled = running || none;
+  $('playBtn').classList.toggle('blocked', none); $('playBtn').title = none ? 'Coche au moins une octave dans les réglages' : '';
+}
+/* Aucune octave cochée : on bloque le lancement et on montre pourquoi */
+function needOctave(){
+  if (S.octs.length) return false;
+  setOpen = true; store.set('gdj.setOpen', true); autoFold(false);
+  setFeedback('⚠️ <b>Aucune octave cochée.</b> Coche au moins une octave (1, 2, 3 ou 4) dans les réglages pour lancer le jeu.');
+  const t = $('octTog'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
+  $('octSet').scrollIntoView({behavior: 'smooth', block: 'center'});
+  return true;
 }
 function renderAccents(){
   const box = $('accents'); box.innerHTML = '';
@@ -1205,7 +1220,7 @@ function renderSettings(){
   $('setSummary').textContent = settingsSummary();
   $('dirSet').classList.toggle('off', isChain()); $('chainModeSeg').classList.toggle('hidden', !isChain());
   document.querySelectorAll('#octTog button').forEach(b => b.classList.toggle('on', S.octs.includes(+b.dataset.oct)));
-  $('octHint').textContent = isChain() ? `Enchaînement : ${S.octs.join(' → ')} octaves, sans pause (le sens est toujours aller-retour).` : '';
+  $('octHint').innerHTML = !S.octs.length ? '<span style="color:var(--yellow)">⚠️ Aucune octave cochée : coche-en au moins une pour pouvoir jouer.</span>' : isChain() ? `Enchaînement : ${S.octs.join(' → ')} octaves, sans pause (le sens est toujours aller-retour).` : '';
   $('titleTxt').textContent = S.pat === 'arp' ? 'Arpège de Do' : 'Gamme de Do';
   $('lblTempo').textContent = S.mode === 'free' ? 'Tempo cible' : 'Tempo de départ';
   document.querySelectorAll('.seg[data-key]').forEach(seg => {
@@ -1222,13 +1237,12 @@ function onSettings(){
   if (G.phase !== 'play'){ G.bpm = S.bpm; }
   G.freeHist = []; G.freeTry = 0;
   $('histSel').dataset.chosen = ''; renderHistory();
-  resize(); renderRecords();
+  resize(); renderRecords(); updateButtons();
 }
 document.querySelectorAll('#octTog button').forEach(b => b.addEventListener('click', ev => {
   ev.currentTarget.blur();
   const n = +b.dataset.oct;
   if (S.octs.includes(n)){
-    if (S.octs.length === 1){ const t = $('octTog'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake'); return; }   // au moins une octave
     S.octs = S.octs.filter(x => x !== n);
   } else S.octs = S.octs.concat(n);
   syncOcts();
