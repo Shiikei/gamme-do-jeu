@@ -32,6 +32,16 @@ button.primary{background:var(--accent);color:#2a1600;border-color:transparent;f
 button.primary:hover{background:#ffb066}
 .midi button{padding:6px 12px;border-radius:999px;font-size:14px}
 kbd{font-family:inherit;font-size:12px;background:rgba(0,0,0,.18);border-radius:6px;padding:1px 6px;margin-left:6px}
+.micPanel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:12px}
+.micRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:6px;font-size:14px}
+.micRow select{font:inherit;font-size:14px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px;max-width:260px}
+.micMeter{position:relative;width:160px;height:10px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.micMeter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--green);transition:width .05s}
+.micMeter b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--accent)}
+.micSens{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.micSens input{accent-color:var(--violet)}
+#micNote{font-size:16px;color:var(--yellow)}
+.midi{flex-wrap:wrap}
 .help{background:#3a2330;border:1px solid #6b3346;color:#ffd9e0;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:15px;line-height:1.45}
 .hidden{display:none!important}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px 16px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px;transition:opacity .2s}
@@ -148,9 +158,20 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
 <div class="wrap">
   <header>
     <h1>🎹 <span id="titleTxt">Gamme de Do</span> <span>— le jeu</span></h1>
-    <div class="midi"><span id="midiDot" class="dot"></span><span id="midiText">MIDI non connecté</span><button id="midiBtn">Connecter le MIDI</button></div>
+    <div class="midi"><span id="midiDot" class="dot"></span><span id="midiText">MIDI non connecté</span><button id="midiBtn">Connecter le MIDI</button><button id="micBtn" title="Clavier branché en entrée ligne, carte son ou micro">🎚️ Entrée audio</button></div>
   </header>
   <div id="midiHelp" class="help hidden"></div>
+  <div id="micPanel" class="micPanel hidden">
+    <div class="micRow">
+      <span>🎚️ Entrée audio</span>
+      <select id="micSel" aria-label="entrée audio"></select>
+      <div class="micMeter" title="niveau du signal · trait = seuil"><i id="micLvl"></i><b id="micThr"></b></div>
+      <span>Note entendue : <b id="micNote">—</b></span>
+      <label class="micSens">Sensibilité <input type="range" id="micSens" min="0" max="100" step="1"></label>
+      <button id="micOff">Couper</button>
+    </div>
+    <div class="recapSub">Clavier sans MIDI : sortie casque / ligne du clavier → entrée ligne ou carte son USB de l'ordinateur (ou micro). <b>Une main à la fois.</b> Le niveau doit dépasser le trait quand tu joues et rester en dessous au repos. Le réglage « Décalage » compense le petit retard de l'audio.</div>
+  </div>
 
   <div class="setHead" id="setHead" role="button" tabindex="0" aria-controls="settings"><span class="setIco">⚙️</span><span id="setSummary" class="setSum"></span><span id="setToggle" class="setTog">▴ Replier</span></div>
   <section class="settings" id="settings">
@@ -272,6 +293,7 @@ details.rules ul{margin:10px 0 4px;padding-left:20px;line-height:1.6;color:#d6d9
       <li>Le jeu vérifie la <b>note</b>, l'<b>octave</b> et le <b>rythme</b>. Pour l'octave, ta <b>1re note</b> (pour chaque main) fixe l'octave de départ : tu peux commencer où tu veux, ensuite chaque note doit être dans la bonne octave. Réglage « Octave : ignorée » pour revenir à l'ancien comportement. Le doigté se vérifie avec la caméra (v2).</li>
       <li>Son de piano : <b>Acoustic Grand Piano</b> (General MIDI, banque FluidR3 GM de Frank Wen, licence CC BY 3.0, via midi-js-soundfonts). Active « Son de piano quand je joue » seulement si ton clavier ne produit pas de son lui-même.</li>
       <li>Noms des octaves en <b>notation internationale</b> : le do du milieu du clavier (4e Do en partant de la gauche sur 88 touches) s'appelle <b>Do4</b>.</li>
+      <li><b>Clavier sans MIDI</b> : bouton <b>🎚️ Entrée audio</b>. Branche la sortie casque / ligne du clavier sur l'entrée ligne ou une carte son USB de l'ordinateur (le micro marche aussi), choisis l'entrée et règle la sensibilité. Une main à la fois ; une erreur d'octave due aux harmoniques est tolérée.</li>
       <li>Pas de clavier MIDI sous la main ? Teste avec les touches <b>Q S D F G H J K L M</b> du clavier d'ordinateur (AZERTY).</li>
     </ul>
   </details>
@@ -296,7 +318,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 
-const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', freeMetro:'0', pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
+const S = Object.assign({hand:'R', oct:1, dir:'ar', bpm:60, mode:'game', lat:0, liveSound:'0', octCheck:'1', stepUp:4, metro:'1', beats:4, subdiv:'auto', accents:[3,2,2,2,2,2], metroAdv:'0', freeMetro:'0', micSens:56, pat:'scale', autoNext:'1', chain:'0', chainMode:'pulse'}, store.get('gdj.settings', {}));
 S.oct = +S.oct || 1; S.stepUp = +S.stepUp || 0; S.beats = +S.beats || 4;
 if (!Array.isArray(S.octs) || !S.octs.length) S.octs = S.chain === '234' ? [2,3,4] : S.chain === '1234' ? [1,2,3,4] : [S.oct];
 syncOcts();
@@ -375,6 +397,7 @@ function audio(){
 function click(dest, t, level){
   if (level === true) level = 3; else if (level === false) level = 2;
   if (!level) return;
+  noteClick(t);
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine'; o.frequency.value = [0, 1000, 1250, 1760][level];
   g.gain.setValueAtTime(0.0001, t);
@@ -384,6 +407,7 @@ function click(dest, t, level){
 }
 // Clic de subdivision : plus léger et d'un autre timbre
 function subTick(dest, t){
+  noteClick(t);
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'triangle'; o.frequency.value = 2600;
   g.gain.setValueAtTime(0.0001, t);
@@ -894,7 +918,9 @@ function endFree(){
 /* ---------- Jugement des notes ---------- */
 /* Octave : la 1re note juste de chaque main fixe le décalage d'octave, ensuite chaque note doit le respecter */
 function octShift(hand){ return R.oct ? R.oct[hand] : undefined; }
-function octOk(e, midi){ if (S.octCheck === '0') return true; const sh = octShift(e.hand); return sh === undefined || midi - e.midi === sh; }
+function octOk(e, midi){ if (S.octCheck === '0') return true; const sh = octShift(e.hand); if (sh === undefined || midi - e.midi === sh) return true;
+  return !!MIC && Math.abs(midi - e.midi - sh) === 12;   // entrée audio : tolère une erreur d'octave due aux harmoniques
+}
 function fixOct(e, midi){ R.oct = R.oct || {}; if (R.oct[e.hand] === undefined) R.oct[e.hand] = Math.round((midi - e.midi) / 12) * 12; }
 function expectedMidi(e){ return e.midi + (octShift(e.hand) || 0); }
 function wrongMsg(midi, e){ return e ? `Fausse note (${noteName(midi)} · mauvaise octave, ${noteName(expectedMidi(e))} attendu)` : `Fausse note (${noteName(midi)})`; }
@@ -1016,6 +1042,92 @@ async function connectMidi(){
   }catch(err){
     midiStatus('err', 'MIDI bloqué');
     help('Le navigateur bloque le MIDI dans cette fenêtre. <b>Solution :</b> ouvre le fichier <b>gamme-do-jeu.html</b> directement dans Chrome ou Edge (double-clic, puis accepte l\'accès aux appareils MIDI). En attendant, tu peux tester avec les touches <b>Q S D F G H J K</b> du clavier d\'ordinateur.');
+  }
+}
+
+
+/* ---------- Entrée audio (ligne / micro) : détection de la note jouée, une main à la fois ---------- */
+let MIC = null;
+const CLICK_MIDIS = [83, 87, 93, 100];                         // hauteurs des clics du métronome (à ignorer pendant un clic)
+function perfOf(audioT){ return performance.now() + (audioT - ctx.currentTime) * 1000 + (ctx.outputLatency || ctx.baseLatency || 0) * 1000; }
+function noteClick(t){ if (MIC && ctx){ MIC.clicks.push(perfOf(t)); if (MIC.clicks.length > 400) MIC.clicks.splice(0, 200); } }
+function micThr(){ return -20 - (S.micSens ?? 56) * 0.5; }      // seuil en dB
+async function listAudioInputs(){
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const sel = $('micSel'); sel.innerHTML = '';
+  devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `Entrée ${i + 1}`; sel.appendChild(o); });
+  return devs;
+}
+async function startMic(deviceId){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ help('Ce navigateur ne donne pas accès aux entrées audio. Utilise Chrome ou Edge.'); return; }
+  audio(); stopMic(true);
+  const c = {echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1};
+  const id = deviceId || store.get('gdj.micId', null);
+  if (id) c.deviceId = {exact: id};
+  let stream;
+  try{ stream = await navigator.mediaDevices.getUserMedia({audio: c}); }
+  catch(err){
+    if (id && !deviceId){ try{ delete c.deviceId; stream = await navigator.mediaDevices.getUserMedia({audio: c}); }catch(e){} }
+    if (!stream){
+      help(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+        ? 'Accès à l\'entrée audio refusé. Autorise le micro pour cette page dans Chrome (icône à gauche de l\'adresse) et, sur Mac, dans Réglages système → Confidentialité → Micro. Dans la fenêtre d\'aperçu de Claude, c\'est toujours bloqué : ouvre la page publique ou le fichier directement.'
+        : `Impossible d'ouvrir l'entrée audio (${err && err.name || err}).`);
+      return;
+    }
+  }
+  const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+  an.fftSize = 2048; src.connect(an);
+  MIC = {stream, src, an, buf: new Float32Array(2048), clicks: [], cand: null, last: null, attack: false, hist: [], quiet: 0, timer: null};
+  MIC.timer = setInterval(micFrame, 12);
+  const devs = await listAudioInputs();
+  const curId = stream.getAudioTracks()[0].getSettings().deviceId;
+  if (curId){ $('micSel').value = curId; store.set('gdj.micId', curId); }
+  $('micPanel').classList.remove('hidden'); $('micBtn').textContent = '🎚️ Entrée audio active'; help('');
+  if (devs.length && !devs.some(d => d.label)) listAudioInputs();
+}
+function stopMic(silent){
+  if (!MIC) return;
+  clearInterval(MIC.timer); try{ MIC.src.disconnect(); }catch(e){} MIC.stream.getTracks().forEach(t => t.stop()); MIC = null;
+  if (!silent){ $('micPanel').classList.add('hidden'); $('micBtn').textContent = '🎚️ Entrée audio'; }
+}
+// Détection de hauteur (YIN) sur le signal sous-échantillonné par 2
+function yin(x, sr){
+  const W = Math.floor(x.length / 2), tauMax = Math.min(W - 1, Math.floor(sr / 60)), tauMin = Math.floor(sr / 2200);
+  const d = new Float32Array(tauMax + 1);
+  for (let tau = 1; tau <= tauMax; tau++){ let s = 0; for (let j = 0; j < W; j++){ const v = x[j] - x[j + tau]; s += v * v; } d[tau] = s; }
+  let run = 0; const cm = new Float32Array(tauMax + 1); cm[0] = 1;
+  for (let tau = 1; tau <= tauMax; tau++){ run += d[tau]; cm[tau] = run ? d[tau] * tau / run : 1; }
+  let tau = -1;
+  for (let t = Math.max(2, tauMin); t <= tauMax; t++){ if (cm[t] < 0.15){ while (t + 1 <= tauMax && cm[t + 1] < cm[t]) t++; tau = t; break; } }
+  if (tau < 0) return null;
+  const a = cm[tau - 1], b = cm[tau], c = tau + 1 <= tauMax ? cm[tau + 1] : b, den = a - 2 * b + c;
+  const tt = den ? tau + (a - c) / (2 * den) : tau;
+  return {f: sr / tt, clarity: 1 - b};
+}
+function micFrame(){
+  if (!MIC) return;
+  const now = performance.now(), sr = ctx.sampleRate, buf = MIC.buf;
+  MIC.an.getFloatTimeDomainData(buf);
+  let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  const db = 10 * Math.log10(sum / buf.length + 1e-12), thr = micThr();
+  MIC.hist.push(db); if (MIC.hist.length > 8) MIC.hist.shift();
+  $('micLvl').style.width = Math.max(0, Math.min(100, (db + 80) / 80 * 100)) + '%';
+  $('micThr').style.left = Math.max(0, Math.min(100, (thr + 80) / 80 * 100)) + '%';
+  if (db < thr){ MIC.cand = null; if (++MIC.quiet > 3) MIC.last = null; return; }
+  MIC.quiet = 0;
+  if (db - Math.min(...MIC.hist) > 6){ if (!MIC.attack) MIC.cand = null; MIC.attack = true; }   // nouvelle attaque : la hauteur doit être reconfirmée après
+  const x = new Float32Array(buf.length / 2); for (let i = 0; i < x.length; i++) x[i] = (buf[2 * i] + buf[2 * i + 1]) / 2;
+  const p = yin(x, sr / 2);
+  if (!p || p.clarity < 0.8 || p.f < 50 || p.f > 2200){ MIC.cand = null; return; }
+  const midi = Math.round(69 + 12 * Math.log2(p.f / 440));
+  if (CLICK_MIDIS.some(m => Math.abs(m - midi) <= 1) && MIC.clicks.some(t => now - t > -15 && now - t < 110)) return;   // clic du métronome capté
+  if (MIC.cand && MIC.cand.midi === midi) MIC.cand.n++;
+  else MIC.cand = {midi, n: 1, t: now - buf.length / sr * 1000 / 2};
+  $('micNote').textContent = noteName(midi);
+  const need = midi === MIC.last ? 4 : 2;                                       // même note rejouée : plus de confirmation (évite les doublons aux transitions)
+  if (MIC.cand.n >= need && (midi !== MIC.last || MIC.attack)){
+    MIC.last = midi; MIC.attack = false; MIC.hist = [db];        // repart de zéro pour détecter la prochaine attaque
+    onNote(midi, MIC.cand.t);
   }
 }
 
@@ -1152,6 +1264,11 @@ $('latReset').addEventListener('click', e => { e.currentTarget.blur(); setLat(0)
 $('midiBtn').addEventListener('click', e => { e.currentTarget.blur(); audio(); connectMidi(); });
 $('playBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePlay(); });
 $('setHead').addEventListener('click', toggleFold);
+$('micBtn').addEventListener('click', e => { e.currentTarget.blur(); MIC ? stopMic() : startMic(); });
+$('micOff').addEventListener('click', e => { e.currentTarget.blur(); stopMic(); });
+$('micSel').addEventListener('change', e => { store.set('gdj.micId', e.target.value); startMic(e.target.value); });
+$('micSens').value = S.micSens;
+$('micSens').addEventListener('input', e => { S.micSens = +e.target.value; store.set('gdj.settings', S); });
 $('metroAdvBtn').addEventListener('click', e => { e.preventDefault(); e.currentTarget.blur(); S.metroAdv = S.metroAdv === '1' ? '0' : '1'; onSettings(); });
 $('setHead').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); toggleFold(); } });
 $('stopBtn').addEventListener('click', e => { e.currentTarget.blur(); finishSession(); });

@@ -8,7 +8,9 @@ Mini-jeu dans le navigateur pour travailler la **gamme** et l'**arpège de Do ma
 2. Ouvrir `index.html` dans **Chrome** ou **Edge** (le MIDI n'est pas géré par Firefox ni Safari).
 3. Cliquer sur **Connecter le MIDI**, puis **▶ Jouer** (ou Espace).
 
-Sans clavier MIDI, on peut tester avec les touches `Q S D F G H J K L M` du clavier d'ordinateur (AZERTY).
+**Clavier sans MIDI** : bouton **🎚️ Entrée audio**. Brancher la sortie casque / ligne du clavier sur l'entrée ligne ou une carte son USB de l'ordinateur (un micro fonctionne aussi), choisir l'entrée et régler la sensibilité. Le jeu reconnaît la note jouée (une main à la fois).
+
+Sans aucun clavier, on peut tester avec les touches `Q S D F G H J K L M` du clavier d'ordinateur (AZERTY).
 
 Les octaves sont nommées en **notation internationale** : le do du milieu du clavier (4e Do en partant de la gauche sur 88 touches) s'appelle **Do4**.
 
